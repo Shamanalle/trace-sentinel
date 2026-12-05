@@ -107,17 +107,6 @@ jobs:
             :bukkit:writeCompatClasspath --no-daemon -PcompatPaperApi="${{ matrix.api }}"
           cp bukkit/build/compat-classpath.txt "${RUNNER_TEMP}/target-classpath.txt"
 
-      # For information only: what ships is the Java 21 jar built against 1.20.4-R0.1-SNAPSHOT,
-      # and LinkCheck below verifies binary compatibility on Paper 26.x.
-      - name: Compile :bukkit against Paper ${{ matrix.mc }} (information)
-        id: compile
-        continue-on-error: true
-        run: |
-          ./gradlew :bukkit:compileJava --no-daemon \
-            -Ppaper_api_version="${{ matrix.api }}" \
-            -Pjava_version=25 \
-            -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64
-
       - name: Check the reference jar links against Paper ${{ matrix.mc }}
         id: link
         continue-on-error: true
@@ -126,6 +115,18 @@ jobs:
           "${JAVA_HOME_25_X64}/bin/java" .github/scripts/LinkCheck.java "${RUNNER_TEMP}/plugin.jar" \
             "${RUNNER_TEMP}/reference-classpath.txt" "${RUNNER_TEMP}/target-classpath.txt" \
             .github/scripts/linkcheck-allowed-bukkit.txt | tee "${RUNNER_TEMP}/link.txt"
+
+      # For information only: what ships is the Java 21 jar built against 1.20.4-R0.1-SNAPSHOT,
+      # and LinkCheck above verifies binary compatibility on Paper 26.x before this step recompiles
+      # :common under JDK 25.
+      - name: Compile :bukkit against Paper ${{ matrix.mc }} (information)
+        id: compile
+        continue-on-error: true
+        run: |
+          ./gradlew :bukkit:compileJava --no-daemon \
+            -Ppaper_api_version="${{ matrix.api }}" \
+            -Pjava_version=25 \
+            -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64
 
       - name: Result
         env:
