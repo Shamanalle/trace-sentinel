@@ -1,0 +1,47 @@
+name: TraceSentinel
+version: '${version}'
+main: com.kasper.tracesentinel.bukkit.TraceSentinelPlugin
+api-version: '1.20'
+authors:
+  - Shamanalle
+description: 'Biometric alt-account forensics, global IP/ASN intelligence, and fail-closed Anti-Raid for Paper and Purpur.'
+website: 'https://github.com/Shamanalle/TraceSentinel'
+softdepend:
+  - packetevents
+  - PlaceholderAPI
+  - voicechat
+  - LiteBans
+  - LibertyBans
+  - AdvancedBan
+  - AuthMe
+  - nLogin
+
+commands:
+  trace:
+    description: 'Biometric alt forensics, IP intelligence, watchlist, and dossier export.'
+    usage: '/trace <profile|alts|compare|suspects|search|link|unlink|ip|recent|log|watch|export|reload|help>'
+    aliases:
+      - fp
+      - fingerprint
+      - fcheck
+      - tracesentinel
+  antiraid:
+    description: 'Multi-layer fail-closed Anti-Raid and cross-account anti-spam defense.'
+    usage: '/antiraid <status|on|off|purge|unflag|unblock>'
+    aliases:
+      - ar
+    permission: tracesentinel.antiraid
+
+permissions:
+  tracesentinel.forensics:
+    description: 'Access /trace forensics commands (also requires OP when stealth.op-only-forensics is true).'
+    default: op
+  tracesentinel.antiraid:
+    description: 'Access /antiraid commands, receive raid alerts, and bypass newbie chat quarantine.'
+    default: op
+  tracesentinel.admin:
+    description: 'Full TraceSentinel administrative access including /trace reload and /trace export.'
+    default: op
+    children:
+      tracesentinel.forensics: true
+      tracesentinel.antiraid: true
