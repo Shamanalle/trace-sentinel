@@ -1,0 +1,30 @@
+# Reference sources and local planning prompt (never publish)
+reference/
+PROMPT.md
+AGENTS.md
+
+# Gradle & Build outputs
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+out/
+
+# IDE files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS & Runtime artifacts
+.DS_Store
+Thumbs.db
+*.log
+*.db
+*.db-wal
+*.db-shm
+exports/
