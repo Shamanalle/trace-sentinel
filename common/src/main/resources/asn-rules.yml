@@ -1,0 +1,204 @@
+# TraceSentinel Global ASN & rDNS Classification Rules
+# Covers major US, EU, APAC, and CIS hosting/VPN providers, mobile CGNAT carriers,
+# and dynamic residential broadband ISPs.
+
+hosting-vpn-asns:
+  # Global Cloud & Hosting
+  - AS24940   # Hetzner Online
+  - AS213230  # Hetzner Cloud
+  - AS16276   # OVHcloud
+  - AS14061   # DigitalOcean
+  - AS20473   # Vultr / Choopa / Constant
+  - AS16509   # Amazon AWS
+  - AS14618   # Amazon AWS (EC2)
+  - AS15169   # Google Cloud
+  - AS396982  # Google Cloud
+  - AS8075    # Microsoft Azure
+  - AS31898   # Oracle Cloud Infrastructure
+  - AS63949   # Akamai / Linode
+  - AS12876   # Scaleway / Online SAS
+  - AS51167   # Contabo
+  - AS141995  # Contabo Asia
+  - AS60781   # LeaseWeb NL
+  - AS28753   # LeaseWeb DE
+  - AS16265   # LeaseWeb Network
+  - AS202053  # UpCloud
+  - AS36007   # Kamatera
+  - AS215224  # NovoServe NL
+  - AS49981   # WorldStream
+  - AS53667   # FranTech / BuyVM
+  - AS36352   # ColoCrossing
+  - AS199524  # G-Core Labs
+  - AS8560    # IONOS / 1&1
+
+  # Major VPN & Proxy Transit Networks
+  - AS13335   # Cloudflare / WARP
+  - AS209242  # Cloudflare London / WARP
+  - AS39351   # 31173 Services / Mullvad
+  - AS198093  # Mullvad VPN
+  - AS9009    # M247
+  - AS212238  # Datacamp / CDN77
+  - AS60068   # Datacamp / CDN77
+  - AS62371   # ProtonVPN / Proton AG
+  - AS209103  # Proton AG
+  - AS147049  # Packethub / NordVPN
+  - AS136787  # Tefincom / NordVPN
+  - AS44477   # Stark Industries Solutions
+  - AS202425  # IP Volume
+
+  # CIS Cloud & VPS Providers
+  - AS49505   # Selectel
+  - AS210644  # Aeza
+  - AS200350  # Yandex Cloud
+  - AS208091  # PQ Hosting
+  - AS200019  # PQ Hosting
+  - AS197695  # Reg.ru
+  - AS9123    # Timeweb
+  - AS204957  # VDSina / FirstByte
+
+hosting-keywords:
+  - novoserve
+  - aeza
+  - hetzner
+  - ovh
+  - contabo
+  - digitalocean
+  - vultr
+  - linode
+  - akamai
+  - scaleway
+  - choopa
+  - m247
+  - datacamp
+  - cdn77
+  - selectel
+  - leaseweb
+  - pq hosting
+  - stark industries
+  - timeweb
+  - firstvds
+  - vdsina
+  - upcloud
+  - kamatera
+  - oracle cloud
+  - amazon aws
+  - google cloud
+  - microsoft azure
+  - cloudflare
+  - tailscale
+  - amnezia
+  - wireguard
+  - vps
+  - vds
+  - hosting
+  - datacenter
+  - data center
+  - cloud server
+  - mullvad
+  - protonvpn
+  - nordvpn
+  - expressvpn
+  - surfshark
+  - cyberghost
+  - windscribe
+  - tor-exit
+  - tor exit
+  - proxy
+  - vpn
+
+mobile-cgnat-asns:
+  # North America
+  - AS21928   # T-Mobile US
+  - AS20057   # AT&T Mobility
+  - AS22394   # Verizon Wireless
+
+  # Europe
+  - AS3209    # Vodafone DE
+  - AS5378    # Vodafone UK
+  - AS30722   # Vodafone IT
+  - AS12430   # Vodafone ES
+  - AS21497   # Vodafone Ukraine (PrJSC VF Ukraine)
+  - AS3215    # Orange France
+  - AS5617    # Orange Poland
+  - AS12479   # Orange Spain
+  - AS12912   # T-Mobile Poland
+  - AS8412    # Magenta Telekom / T-Mobile AT
+  - AS31615   # Odido / T-Mobile NL
+  - AS6805    # Telefonica O2 Germany
+  - AS25180   # O2 UK
+  - AS12576   # EE UK
+  - AS31727   # Three UK (Hutchison 3G)
+  - AS15557   # SFR France
+  - AS5410    # Bouygues Telecom
+
+  # Asia-Pacific
+  - AS55836   # Reliance Jio
+  - AS24560   # Bharti Airtel
+  - AS9605    # NTT Docomo
+  - AS2516    # KDDI (au)
+  - AS17676   # SoftBank Mobile
+  - AS9644    # SK Telecom
+  - AS1221    # Telstra
+  - AS7473    # Singtel
+  - AS3758    # Singtel Mobile
+
+  # CIS
+  - AS25159   # MegaFon
+  - AS31133   # MegaFon
+  - AS15378   # Tele2 / T2 Mobile
+  - AS44843   # Tele2 Mobile
+  - AS48190   # Yota
+  - AS29497   # MTS Mobile
+  - AS29355   # Kcell KZ
+  - AS42131   # Beeline KZ Mobile
+  - AS15895   # Kyivstar UA
+  - AS25106   # lifecell UA
+  - AS42772   # A1 Belarus Mobile
+
+dynamic-residential-asns:
+  # North America
+  - AS7922    # Comcast / Xfinity
+  - AS20115   # Charter / Spectrum
+  - AS11427   # Charter / Spectrum
+  - AS10796   # Charter / Spectrum
+  - AS7018    # AT&T Broadband
+  - AS701     # Verizon FiOS / Business
+  - AS22773   # Cox Communications
+  - AS577     # Bell Canada
+  - AS812     # Rogers Communications
+  - AS852     # Telus Communications
+
+  # Europe
+  - AS3320    # Deutsche Telekom
+  - AS2856    # British Telecom (BT)
+  - AS5089    # Virgin Media
+  - AS5607    # Sky UK
+  - AS12322   # Free SAS (Iliad)
+  - AS1136    # KPN
+  - AS9143    # Ziggo / VodafoneZiggo
+  - AS3301    # Telia Sweden
+  - AS3352    # Telefonica Spain
+
+  # Asia-Pacific
+  - AS4713    # NTT Communications (OCN)
+  - AS4804    # Optus
+  - AS7474    # Optus
+
+  # CIS
+  - AS12389   # PJSC Rostelecom
+  - AS8359    # MTS PJSC
+  - AS8402    # PJSC Vimpelcom (Beeline)
+  - AS3216    # PJSC Vimpelcom
+  - AS42610   # NCN / OnLime / Rostelecom Moscow
+  - AS39435   # ER-Telecom / Dom.ru
+  - AS41733   # ER-Telecom / Dom.ru
+  - AS50498   # ER-Telecom / Dom.ru
+  - AS25513   # MGTS
+  - AS12714   # NetByNet
+  - AS44050   # Petersburg Internet Network / Tele2 fixed
+  - AS9198    # Kazakhtelecom
+  - AS6697    # Beltelecom
+
+rdns-mobile-pattern: '(?i)(^|[.\-_])(mobile|mob|gprs|lte|3g|4g|5g|umts|wap|cellular|cgnat|nat-pool|carrier|vf-ua|tmobile|t-mobile|vzw|wireless|docomo|jio|airtel|tele2|yota|megafon|kcell|kyivstar|lifecell)([.\-_]|$)'
+rdns-broadband-pattern: '(?i)(^|[.\-_])(broadband|corbina|ftth|fios|fiber|fibre|gpon|dsl|adsl|vdsl|home|cable|dynamic|dyn|dhcp|ppp|pppoe|static|client|res|residential|comcast|hsd1|spectrum|xfinity)([.\-_]|$)'
+org-mobile-pattern: '(?i)(mobile|cellular|wireless|t-mobile|verizon wireless|at&t mobility|vodafone|vf ukraine|reliance jio|bharti airtel|ntt docomo|softbank|kddi|sk telecom|kcell|kyivstar|lifecell|tele2|t2 mobile|yota|megafon|bouygues|sfr)'

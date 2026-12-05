@@ -1,0 +1,44 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '8.3.6'
+}
+
+dependencies {
+    implementation project(':common')
+
+    compileOnly "io.papermc.paper:paper-api:${project.property('paper_api_version')}"
+    compileOnly 'com.github.retrooper:packetevents-spigot:2.7.0'
+    compileOnly 'me.clip:placeholderapi:2.11.6'
+    compileOnly 'de.maxhenkel.voicechat:voicechat-api:2.5.27'
+}
+
+tasks.named('processResources') {
+    def props = [
+            version: project.version,
+            name   : project.property('plugin_name')
+    ]
+    inputs.properties(props)
+    filteringCharset = 'UTF-8'
+    filesMatching('plugin.yml') {
+        expand(props)
+    }
+}
+
+tasks.named('jar') {
+    archiveBaseName = project.property('plugin_name').toString()
+    archiveClassifier = 'thin'
+}
+
+tasks.named('shadowJar') {
+    archiveBaseName = project.property('plugin_name').toString()
+    archiveClassifier = ''
+    dependencies {
+        exclude(dependency('com.google.code.gson:gson'))
+        exclude(dependency('org.yaml:snakeyaml'))
+        exclude(dependency('org.xerial:sqlite-jdbc'))
+    }
+}
+
+tasks.named('build') {
+    dependsOn tasks.named('shadowJar')
+}

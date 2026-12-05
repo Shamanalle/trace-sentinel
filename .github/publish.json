@@ -1,0 +1,101 @@
+{
+  "project": {
+    "name": "TraceSentinel",
+    "slug": "tracesentinel",
+    "author": "Shamanalle",
+    "license": "MIT",
+    "artifact_glob": "bukkit/build/libs/TraceSentinel-*.jar",
+    "changelog_file": "CHANGELOG.md",
+    "java_version": 21
+  },
+  "compatibility": {
+    "loaders": [
+      "paper",
+      "purpur"
+    ],
+    "game_versions": [
+      "1.20.4",
+      "1.20.5",
+      "1.20.6",
+      "1.21",
+      "1.21.1",
+      "1.21.3",
+      "1.21.4",
+      "1.21.5",
+      "1.21.6",
+      "1.21.7",
+      "1.21.8",
+      "1.21.11",
+      "26.1",
+      "26.2",
+      "26.3"
+    ]
+  },
+  "modrinth": {
+    "enabled": true,
+    "project_id": "",
+    "slug": "tracesentinel",
+    "version_type": "release",
+    "featured": true,
+    "loaders": [
+      "paper",
+      "purpur"
+    ],
+    "dependencies": [
+      {
+        "project_id": "packetevents",
+        "dependency_type": "optional"
+      },
+      {
+        "project_id": "placeholderapi",
+        "dependency_type": "optional"
+      },
+      {
+        "project_id": "simple-voice-chat",
+        "dependency_type": "optional"
+      }
+    ]
+  },
+  "curseforge_plugin": {
+    "enabled": true,
+    "project_id": "",
+    "slug": "tracesentinel",
+    "game": "minecraft",
+    "category": "bukkit-plugins",
+    "release_type": "release",
+    "loaders": [
+      "paper",
+      "purpur"
+    ],
+    "relations": {
+      "optional": [
+        "packetevents",
+        "placeholderapi",
+        "simple-voice-chat"
+      ]
+    }
+  },
+  "hangar": {
+    "enabled": true,
+    "owner": "Shamanalle",
+    "slug": "tracesentinel",
+    "channel": "Release",
+    "platform": "PAPER",
+    "dependencies": {
+      "optional": [
+        {
+          "name": "packetevents",
+          "external_url": "https://modrinth.com/plugin/packetevents"
+        },
+        {
+          "name": "PlaceholderAPI",
+          "external_url": "https://hangar.papermc.io/HelpChat/PlaceholderAPI"
+        },
+        {
+          "name": "voicechat",
+          "external_url": "https://modrinth.com/plugin/simple-voice-chat"
+        }
+      ]
+    }
+  }
+}

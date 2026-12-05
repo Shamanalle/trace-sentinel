@@ -1,0 +1,15 @@
+plugins {
+    id 'java-library'
+}
+
+dependencies {
+    compileOnly 'com.google.code.gson:gson:2.11.0'
+    compileOnly 'org.yaml:snakeyaml:2.3'
+    compileOnly 'org.xerial:sqlite-jdbc:3.49.1.0'
+
+    testImplementation 'com.google.code.gson:gson:2.11.0'
+    testImplementation 'org.yaml:snakeyaml:2.3'
+    testImplementation 'org.xerial:sqlite-jdbc:3.49.1.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}

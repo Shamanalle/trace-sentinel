@@ -1,0 +1,44 @@
+subprojects {
+    apply plugin: 'java'
+
+    group = project.property('maven_group')
+    version = project.property('plugin_version')
+
+    def targetJava = Integer.parseInt(project.property('java_version').toString())
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(targetJava)
+        }
+    }
+
+    repositories {
+        mavenCentral()
+        maven {
+            name = 'papermc'
+            url = 'https://repo.papermc.io/repository/maven-public/'
+        }
+        maven {
+            name = 'codemc-releases'
+            url = 'https://repo.codemc.io/repository/maven-releases/'
+        }
+        maven {
+            name = 'placeholderapi'
+            url = 'https://repo.extendedclip.com/content/repositories/placeholderapi/'
+        }
+        maven {
+            name = 'maxhenkel'
+            url = 'https://maven.maxhenkel.de/repository/public'
+        }
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = targetJava
+        options.compilerArgs.addAll(['-Xlint:all,-processing'])
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+    }
+}

@@ -1,0 +1,80 @@
+name: Compat Paper 26.x
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-26-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compat-26:
+    name: Paper ${{ matrix.track }} API Compile
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        track:
+          - '26.1'
+          - '26.2'
+          - '26.3'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve latest Paper ${{ matrix.track }} API snapshot
+        id: resolve
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, xml.etree.ElementTree as ET
+
+          track = "${{ matrix.track }}"
+          meta_url = "https://repo.papermc.io/repository/maven-public/io/papermc/paper/paper-api/maven-metadata.xml"
+          req = urllib.request.Request(meta_url, headers={"User-Agent": "TraceSentinel-CI/1.0"})
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              root = ET.fromstring(resp.read())
+
+          versions = [el.text.strip() for el in root.findall("./versioning/versions/version") if el.text]
+          exact = [v for v in versions if v.startswith(track + "-") or v.startswith(track + ".")]
+          any_26 = [v for v in versions if v.startswith("26.")]
+
+          if exact:
+              chosen = exact[-1]
+              mode = "exact"
+          elif any_26:
+              chosen = any_26[-1]
+              mode = "latest-26"
+          else:
+              chosen = versions[-1] if versions else "1.21.11-R0.1-SNAPSHOT"
+              mode = "latest-paper"
+
+          print(f"Track {track} resolved to {chosen} ({mode})")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"paper_api={chosen}\n")
+          PY
+
+      - name: Compile and test against ${{ steps.resolve.outputs.paper_api }}
+        run: |
+          chmod +x gradlew
+          ./gradlew clean :common:test :bukkit:compileJava :bukkit:shadowJar \
+            -Ppaper_api_version="${{ steps.resolve.outputs.paper_api }}" \
+            --no-daemon --stacktrace

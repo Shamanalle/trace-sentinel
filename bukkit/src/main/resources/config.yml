@@ -1,0 +1,110 @@
+# ==============================================================================
+#                        TraceSentinel Configuration
+#         Biometric Alt Forensics, IP Intelligence & Fail-Closed Anti-Raid
+# ==============================================================================
+
+# Active locale file in plugins/TraceSentinel/lang/<language>.yml
+# Bundled locales: en_US, ru_RU (missing keys automatically fall back to en_US)
+language: "en_US"
+
+# Stealth forensics mode
+stealth:
+  # When true, only server operators (OP) and console can see or execute
+  # forensic commands (/trace, /fp, /alts). Non-OP staff receive an unknown
+  # command message and commands are stripped from tab-completion.
+  op-only-forensics: true
+  # Also cloak external IP/alt commands (e.g. /dupeip, /ipreport, /iphistory, /geoip)
+  # from non-OP players when op-only-forensics is enabled.
+  hide-external-ip-commands: true
+  # Additional custom command labels (without leading slash) to cloak from non-OP players.
+  extra-hidden-commands: []
+
+# Client fingerprinting, mouse biometrics & alt correlation (/trace, /fp)
+forensics:
+  enabled: true
+  # Minimum correlation score (60-100) to trigger a high-confidence alt alert
+  twin-alert-threshold: 80
+  # Minimum correlation score (55-95) to trigger a ban-evasion alert against a banned peer
+  ban-evasion-threshold: 70
+  # Alert staff when a newly seen player joins from a VPN/hosting/proxy ASN
+  alert-vpn-new-players: true
+  # Alert staff when a client claims vanilla brand while registering modded C2S channels
+  alert-brand-spoof: true
+  # Collect biometric mouse sensitivity via PacketEvents rotation packets
+  collect-mouse-sensitivity: true
+  # Track server resource-pack acceptance/download timings for PC cache detection
+  collect-resource-pack-cache: true
+  # IANA timezone used in forensics.log timestamps (e.g. "UTC", "Europe/Berlin", "America/New_York")
+  log-timezone: "UTC"
+  # Subdirectory inside plugins/TraceSentinel/ where /trace export writes JSON/Markdown dossiers
+  export-directory: "exports"
+
+# Global IP / ASN / rDNS intelligence
+ip-intel:
+  enabled: true
+  # Days to cache successful IP intelligence records in SQLite
+  cache-ttl-days: 7
+  # Minutes before retrying a failed IP lookup (failures are never cached for 24h)
+  retry-failed-minutes: 5
+  # Outbound HTTP token-bucket rate limit protecting against API bans during raids
+  requests-per-minute: 30
+  burst-capacity: 10
+  # Optional custom ASN/rDNS rules file inside plugins/TraceSentinel/
+  # Leave as "asn-rules.yml" to extend or override the bundled global ruleset.
+  custom-asn-rules-file: "asn-rules.yml"
+
+# Asynchronous Discord webhook alerts (with HTTP 429 retry-after handling)
+discord-webhook:
+  enabled: false
+  url: ""
+  server-name: "Minecraft Server"
+  notify-alt-match: true
+  notify-ban-evasion: true
+  notify-vpn-join: false
+  notify-brand-spoof: true
+  notify-watchlist: true
+  notify-raid-activated: true
+
+# Multi-layer bot-raid and cross-account spam defense (/antiraid)
+anti-raid:
+  enabled: true
+  # Distinct unregistered IPs arriving within the sliding window trigger RAID_ACTIVE
+  new-ip-window-seconds: 15
+  new-ip-threshold: 5
+  # Maximum pre-login attempts from a single unregistered IP within the window (O(1) flood guard)
+  per-ip-prelogin-threshold: 6
+  # Account registrations within the window that trigger RAID_ACTIVE
+  register-window-seconds: 20
+  register-threshold: 4
+  # Default automatic raid shield duration in minutes (auto-extends during active waves up to 30m)
+  raid-duration-minutes: 10
+  # Soft chat & chat-command quarantine for freshly registered accounts
+  newbie-chat-delay-seconds: 20
+  newbie-min-move-blocks: 2.0
+  # Light per-player cooldown between chat messages / chat commands (milliseconds)
+  chat-cooldown-millis: 1500
+  # Cross-account spam detector (>=3 distinct accounts or >=2 freshly registered accounts)
+  cross-account-spam-window-seconds: 15
+  cross-account-spam-min-length: 20
+  cross-account-spam-threshold: 3
+  # Symbols immediately blocked across chat and monitored chat commands
+  blocked-symbols:
+    - "卐"
+    - "卍"
+    - "࿕"
+    - "࿖"
+    - "࿗"
+    - "࿘"
+
+# Soft-depend plugin integrations
+integrations:
+  # PacketEvents provides C2S mod channels, handshake hostname, login UUID, and mouse biometrics
+  packetevents: true
+  # Punishment backend: auto | litebans | libertybans | advancedban | vanilla | none
+  punishments: "auto"
+  # Auth backend for pre-login registration checks: auto | online-mode | authme | nlogin | none
+  auth: "auto"
+  # Simple Voice Chat presence probe
+  simple-voice-chat: true
+  # PlaceholderAPI expansion (%tracesentinel_*%)
+  placeholderapi: true
