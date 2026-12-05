@@ -1,0 +1,13 @@
+# Differences between the reference Paper API (1.20.4-R0.1-SNAPSHOT, which :bukkit compiles against)
+# and newer Paper releases (1.20.4 through 26.3) that were reviewed and are binary-safe.
+# One key per line, as LinkCheck prints it after "DIFF".
+
+# Paper 1.21+ gives ItemMeta.displayName(Component) a default body instead of leaving it abstract
+# on the ItemMeta interface. The call site is invokeinterface either way, and default interface
+# methods resolve identically at runtime.
+method org/bukkit/inventory/meta/ItemMeta.displayName(Lnet/kyori/adventure/text/Component;)V
+
+# Paper 1.21.10+ / 26.x gives Player.kick(Component) a default body delegating to kick(Component, Cause)
+# instead of leaving it abstract on the Player interface. The call site is invokeinterface either way,
+# and default interface methods resolve identically at runtime.
+method org/bukkit/entity/Player.kick(Lnet/kyori/adventure/text/Component;)V

@@ -1,48 +1,126 @@
-name: Compat Bukkit / Paper Matrix
+name: Paper plugin compatibility
+
+# Checks the Paper / Purpur plugin on every Minecraft release from 1.20.4 on. The plugin is built
+# with Java 21 bytecode against gradle.properties' paper_api_version (1.20.4-R0.1-SNAPSHOT);
+# LinkCheck.java then checks that every class, method, field and override it uses resolves on each
+# Paper API release the same way. Reviewed, safe differences are listed in
+# .github/scripts/linkcheck-allowed-bukkit.txt.
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+    paths:
+      - 'bukkit/**'
+      - 'common/src/main/**'
+      - 'gradle.properties'
+      - '.github/scripts/LinkCheck.java'
+      - '.github/scripts/linkcheck-allowed-bukkit.txt'
+      - '.github/scripts/compat-classpath.init.gradle'
+      - '.github/workflows/compat-bukkit.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: compat-bukkit-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  compat-matrix:
-    name: Paper API ${{ matrix.paper_api }}
+  versions:
+    name: List Paper API releases
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - name: Minecraft releases with a Paper API
+        id: list
+        run: |
+          releases=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
+            | jq -r '.versions[] | select(.type == "release") | .id')
+          meta=$(curl -fsSL https://repo.papermc.io/repository/maven-public/io/papermc/paper/paper-api/maven-metadata.xml)
+          entries=()
+          for mc in $(printf '%s\n' ${releases} | sort -V); do
+            # Only 1.20.4 and later
+            [ "$(printf '%s\n%s\n' 1.20.4 "${mc}" | sort -V | head -1)" = "1.20.4" ] || continue
+            esc="${mc//./\\.}"
+            api=$(grep -oP "<version>\K${esc}-R0\.1-SNAPSHOT(?=</version>)" <<< "${meta}" | tail -1 || true)
+            if [ -z "${api}" ]; then
+              api=$(grep -oP "<version>\K${esc}\.build\.[0-9]+-[A-Za-z0-9]+(?=</version>)" <<< "${meta}" | sort -V | tail -1 || true)
+            fi
+            if [ -z "${api}" ]; then
+              echo "Minecraft ${mc}: no Paper API"
+              continue
+            fi
+            echo "Minecraft ${mc}: Paper API ${api}"
+            entries+=("$(jq -cn --arg mc "${mc}" --arg api "${api}" '{mc: $mc, api: $api}')")
+          done
+          [ "${#entries[@]}" -gt 0 ] || { echo "::error::No Paper API found"; exit 1; }
+          echo "matrix=$(printf '%s\n' "${entries[@]}" | jq -cs '{include: .}')" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Paper ${{ matrix.mc }}
+    needs: versions
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        paper_api:
-          - '1.20.4-R0.1-SNAPSHOT'
-          - '1.20.6-R0.1-SNAPSHOT'
-          - '1.21.4-R0.1-SNAPSHOT'
-          - '1.21.11-R0.1-SNAPSHOT'
+      matrix: ${{ fromJSON(needs.versions.outputs.matrix) }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      # JDK 21 runs Gradle and compiles :bukkit; JDK 25 runs LinkCheck (ClassFile API).
+      # Listing 21 last keeps JAVA_HOME on JDK 21 while exposing JAVA_HOME_25_X64.
+      - name: Set up JDK 21 and 25
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '21'
+          distribution: 'temurin'
+          java-version: |
+            25
+            21
 
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compile :bukkit against Paper ${{ matrix.paper_api }}
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build the plugin and its reference classpath
         run: |
-          chmod +x gradlew
-          ./gradlew clean :bukkit:compileJava \
-            -Ppaper_api_version="${{ matrix.paper_api }}" \
-            --no-daemon --stacktrace
+          bash .github/scripts/net-retry.sh -- ./gradlew -I .github/scripts/compat-classpath.init.gradle \
+            :bukkit:shadowJar :bukkit:writeCompatClasspath --no-daemon
+          version=$(grep '^plugin_version=' gradle.properties | cut -d= -f2)
+          cp "bukkit/build/libs/TraceSentinel-${version}.jar" "${RUNNER_TEMP}/plugin.jar"
+          cp bukkit/build/compat-classpath.txt "${RUNNER_TEMP}/reference-classpath.txt"
+
+      # Some old Paper API snapshots can no longer be resolved (e.g. 1.20.5 names an adventure-bom
+      # snapshot that is gone); such a version is reported as not checkable, not as a failure.
+      - name: Classpath of Paper ${{ matrix.mc }}
+        id: target
+        run: |
+          if ./gradlew -I .github/scripts/compat-classpath.init.gradle :bukkit:writeCompatClasspath \
+              --no-daemon -PcompatPaperApi="${{ matrix.api }}"; then
+            cp bukkit/build/compat-classpath.txt "${RUNNER_TEMP}/target-classpath.txt"
+            echo "resolved=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Paper API ${{ matrix.api }} cannot be resolved; Paper ${{ matrix.mc }} is not checked"
+            echo "Paper API ${{ matrix.api }} cannot be resolved from PaperMC's maven: not checked" > "${RUNNER_TEMP}/link.txt"
+            echo "resolved=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the plugin links against Paper ${{ matrix.mc }}
+        if: steps.target.outputs.resolved == 'true'
+        run: |
+          set -o pipefail
+          "${JAVA_HOME_25_X64}/bin/java" .github/scripts/LinkCheck.java "${RUNNER_TEMP}/plugin.jar" \
+            "${RUNNER_TEMP}/reference-classpath.txt" "${RUNNER_TEMP}/target-classpath.txt" \
+            .github/scripts/linkcheck-allowed-bukkit.txt | tee "${RUNNER_TEMP}/link.txt"
+
+      - name: Summary
+        if: always()
+        env:
+          MC: ${{ matrix.mc }}
+          API: ${{ matrix.api }}
+        run: |
+          {
+            echo "### Paper ${MC} (paper-api ${API})"
+            echo '```'
+            tail -200 "${RUNNER_TEMP}/link.txt" 2>/dev/null || echo "no LinkCheck output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

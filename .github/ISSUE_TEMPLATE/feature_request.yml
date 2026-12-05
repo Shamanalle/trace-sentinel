@@ -1,0 +1,27 @@
+name: "💡 Idea / Идея"
+description: "Suggest a forensic signal, anti-raid rule, integration or command / Предложите сигнал, правило Anti-Raid, интеграцию или команду"
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: "What would you like? / Что вы хотите?"
+      description: "Describe the signal, anti-raid check, command, integration or export format / Опишите сигнал, проверку Anti-Raid, команду, интеграцию или формат экспорта"
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: "Why? / Зачем?"
+      description: "Your server setup: SMP, anarchy, Velocity network, offline-mode with AuthMe/nLogin… / Ваш сервер: SMP, анархия, сеть на Velocity, офлайн-сервер с AuthMe/nLogin…"
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: "Who is it for? / Для кого?"
+      options:
+        - "Moderators / Модераторы"
+        - "Server owners / Владельцы серверов"
+        - "Developers (API) / Разработчики (API)"
+        - "All / Для всех"

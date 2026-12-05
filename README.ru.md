@@ -1,44 +1,52 @@
-![TraceSentinel](docs/images/social-preview.png)
+<p align="center"><img src="docs/images/social-preview.png" width="840" alt="TraceSentinel — Биометрическая криминалистика твинков, глобальная IP/ASN-разведка и Fail-Closed Anti-Raid для Paper и Purpur"></p>
+
+<p align="center"><a href="README.md">English</a> · <b>Русский</b></p>
+
+<p align="center">Биометрия чувствительности мыши, информационно-теоретический (IDF) фингерпринтинг клиентов с жёсткой защитой от ложных срабатываний, глобальная IP/ASN-разведка, OP-стелс режим команд и многоуровневый Fail-Closed Anti-Raid для Paper и Purpur (<code>1.20.4 – 26.3</code>).</p>
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>Русский</strong>
+<a href="https://github.com/Shamanalle/trace-sentinel/releases"><img src="https://img.shields.io/github/v/release/Shamanalle/trace-sentinel?include_prereleases&logo=github&color=brightgreen" alt="Релиз"></a>
+<a href="#версии-и-файлы"><img src="https://img.shields.io/badge/Minecraft-1.20.4%20%E2%80%93%2026.3-blue.svg" alt="Minecraft 1.20.4 – 26.3"></a>
+<a href="#версии-и-файлы"><img src="https://img.shields.io/badge/loaders-Paper%20%C2%B7%20Purpur-6d4aff.svg" alt="Загрузчики"></a>
+<a href="https://github.com/Shamanalle/trace-sentinel/actions/workflows/ingame.yml"><img src="https://img.shields.io/badge/in--game_tests-passing-brightgreen.svg" alt="Проверки в игре"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="Лицензия: MIT"></a>
 </p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Paper%20%7C%20Purpur-1.20.4%E2%80%9326.3-2b7a78?style=flat-square" alt="Paper / Purpur 1.20.4–26.3">
-  <img src="https://img.shields.io/badge/Java-21-ed8b00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21">
-  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License">
-  <a href="https://github.com/Shamanalle/TraceSentinel/actions/workflows/build.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/Shamanalle/TraceSentinel/build.yml?branch=main&label=build&style=flat-square" alt="Статус сборки">
-  </a>
-  <a href="https://modrinth.com/plugin/tracesentinel">
-    <img src="https://img.shields.io/badge/Modrinth-TraceSentinel-1bd96a?style=flat-square&logo=modrinth&logoColor=white" alt="Modrinth">
-  </a>
-  <a href="https://www.curseforge.com/minecraft/bukkit-plugins/tracesentinel">
-    <img src="https://img.shields.io/badge/CurseForge-TraceSentinel-f16436?style=flat-square&logo=curseforge&logoColor=white" alt="CurseForge">
-  </a>
-  <a href="https://hangar.papermc.io/Shamanalle/TraceSentinel">
-    <img src="https://img.shields.io/badge/Hangar-TraceSentinel-2196f3?style=flat-square" alt="Hangar">
-  </a>
-</p>
-
-# TraceSentinel
-
-**TraceSentinel** — бесплатный плагин **биометрической криминалистики твинков, глобальной IP/ASN-разведки и многоуровневой Fail-Closed защиты от бот-рейдов** для серверов **Paper и Purpur (`1.20.4 – 26.3`)**.
-
-Обычные плагины проверки по IP перестают работать, как только забаненный нарушитель включает VPN, и при этом засыпают администрацию ложными тревогами на братьях с одного Wi-Fi, общежитиях и мобильном CGNAT. TraceSentinel объединяет **биометрию чувствительности мыши**, **информационно-теоретический (IDF) фингерпринтинг клиента**, **три жёстких контр-сигнала против ложных срабатываний**, **графовую кластеризацию твинков** и **Fail-Closed Anti-Raid** в одном лёгком плагине на Java 21 без блокировок основного потока и Netty.
-
----
-
-## Визуальный обзор
 
 | Биометрия чувствительности мыши | Объяснимая графовая кластеризация |
-| :---: | :---: |
-| ![Биометрия](docs/images/showcase-biometrics.png) | ![Кластеры](docs/images/showcase-clusters.png) |
-| **Fail-Closed защита от бот-рейдов** | **Досье игрока и экспорт отчётов** |
-| ![Анти-рейд](docs/images/showcase-antiraid.png) | ![Досье](docs/images/showcase-dossier.png) |
+|---|---|
+| ![Биометрия чувствительности мыши](docs/images/showcase-biometrics.png) | ![Объяснимая графовая кластеризация твинков](docs/images/showcase-clusters.png) |
 
----
+| Fail-Closed защита от бот-рейдов | Досье игрока и экспорт отчётов |
+|---|---|
+| ![Многоуровневая Fail-Closed защита от бот-рейдов](docs/images/showcase-antiraid.png) | ![Досье игрока и экспорт отчётов в JSON и Markdown](docs/images/showcase-dossier.png) |
+
+Обычные плагины проверки по IP перестают работать, как только забаненный нарушитель включает VPN, и при этом засыпают администрацию ложными тревогами на братьях с одного Wi-Fi, общежитиях и мобильном CGNAT. **TraceSentinel** объединяет криминалистическую корреляцию и защиту от рейдов без единой блокировки основного потока и Netty:
+
+- **Биометрия чувствительности мыши.** Восстанавливает точный процент слайдера чувствительности игрока (`0–200%`) с помощью сеточного ML-квантизатора, устраняющего классический гармонический скачок $2^{1/3}$ (`100% → 143%`), на кольцевом буфере `128` сэмплов без аллокаций.
+- **IDF-корреляция твинков и три гарантии против ложных срабатываний.** Взвешивает признаки клиента по живой частотности (IDF) на вашем сервере, обнуляя вес частых дефолтов, а совместный онлайн `CO-ONLINE >= 60 с`, скидка на `MOBILE_CGNAT` / `VPN_HOSTING` и противоречия чистых домашних ISP защищают невиновных игроков.
+- **Глобальная IP / ASN / rDNS-разведка.** Поставляется с базой операторов, хостингов и VPN по США, ЕС, Азии и СНГ (`asn-rules.yml`), двойной геолокацией (`ip-api.com` + резервный `ipinfo.io`) и token-bucket лимитером, который никогда не кеширует ошибки на 24 часа.
+- **OP-стелс режим, экспорт досье и Discord Webhooks.** Скрывает `/trace`, `/fp`, `/alts` и внешние IP-команды от не-OP персонала как неизвестную команду, выгружает отчёты в JSON/Markdown и асинхронно отправляет Discord-оповещения с поддержкой `HTTP 429`.
+- **Многоуровневый Fail-Closed Anti-Raid.** Отсекает флуд ещё до базы авторизации с помощью O(1) скользящего окна по IP, включает fail-closed шлюз `RAID_ACTIVE` (свободно пропуская старых игроков), карантин чата новичков и гомоглиф-антиспам.
+
+## Содержание
+
+- [Быстрый старт](#быстрый-старт)
+- [Инженерная архитектура](#инженерная-архитектура)
+- [Версии и файлы](#версии-и-файлы)
+- [Команды и права](#команды-и-права)
+- [Настройки](#настройки)
+- [Мягкие интеграции и PlaceholderAPI](#мягкие-интеграции-и-placeholderapi)
+- [Публичное API для разработчиков](#публичное-api-для-разработчиков)
+- [Вопросы и проблемы](#вопросы-и-проблемы)
+- [Сборка](#сборка)
+- [Лицензия](#лицензия)
+
+## Быстрый старт
+
+1. Положите `TraceSentinel-*.jar` в папку `plugins/` (требуется **Paper** или **Purpur** `1.20.4 – 26.3` на **Java 21**).
+2. *(Рекомендуется)* Установите [PacketEvents](https://modrinth.com/plugin/packetevents), чтобы открыть перехват адреса подключения (Handshake), чистых C2S-каналов модов (`minecraft:brand` / `minecraft:register`) и zero-allocation биометрии мыши. Без PacketEvents Anti-Raid, IP-разведка и базовые проверки профилей всё равно работают без обязательных зависимостей.
+3. Запустите сервер. Настройте `plugins/TraceSentinel/config.yml` (язык `en_US` или `ru_RU`, Discord webhook, стелс-режим и пороги) и выполните `/trace reload`.
+4. Используйте `/trace profile <ник>`, `/trace alts <ник>`, `/trace suspects` или `/antiraid status` из консоли или от имени оператора.
 
 ## Инженерная архитектура
 
@@ -69,7 +77,7 @@ TraceSentinel решает обе проблемы:
 - **Отказоустойчивость и лимитирование:** Token-bucket (`30 req/min`, burst `10`) защищает от бана API при бот-рейдах, основной источник `ip-api.com` автоматически переключается на резервный `ipinfo.io`, а неудачные запросы **никогда не кешируются на 24 часа**.
 
 ### 4. Неблокирующая SQLite WAL, экспорт досье и Discord Webhooks
-- **Выделенный поток записи:** `ForensicsStore` работает в режиме SQLite WAL на отдельном daemon-потоке (`TraceSentinel-ForensicsDb`) с ограниченными очередями (`ArrayBlockingQueue`) и асинхронным чтением хвоста `forensics.log` через `RandomAccessFile`.
+- **Выделенный поток записи:** `ForensicsStore` работает в режиме SQLite WAL на отдельном daemon-потоке (`TraceSentinel-ForensicsDb`) с ограниченными очередями (`ArrayBlockingQueue` `2048`/`512`), лимитами профиля (`256` каналов, длина до `96`) и асинхронным чтением хвоста `forensics.log` через `RandomAccessFile`.
 - **Экспорт досье:** Команда `/trace export <ник> [json|md]` сохраняет структурированный JSON или читаемый Markdown-отчёт в `plugins/TraceSentinel/exports/`.
 - **Discord Webhooks:** Асинхронные embed-уведомления об обходе банов, высоковероятных твинках, подмене бренда, срабатываниях списка наблюдения, VPN-входах и активации рейда с корректной обработкой `HTTP 429 Retry-After`.
 
@@ -81,14 +89,21 @@ TraceSentinel решает обе проблемы:
 - **O(1) антифлуд до БД:** Скользящее окно по IP (`IpWindowCounter`) отбрасывает флуд с отдельных адресов ещё до запроса к плагину авторизации.
 - **Карантин чата новичков и гомоглиф-антиспам:** Задержка + проверка движения на спавне для свежезарегистрированных аккаунтов, мгновенный фильтр запрещённых символов и кросс-аккаунтный детектор спама в чате и чат-командах (`/msg`, `/tell`, `/me`, `/mail` и др.) с нормализацией кириллических/латинских гомоглифов и отловом случайных хвостов.
 
----
+## Версии и файлы
+
+| Платформа | Minecraft | Файл | Java | Примечание |
+|---|---|---|---|---|
+| **Paper / Purpur** | `1.20.4 – 26.3` | `TraceSentinel-….jar` | 21+ | Ноль обязательных зависимостей; [PacketEvents](https://modrinth.com/plugin/packetevents) рекомендуется для биометрии мыши и C2S-каналов модов |
+
+- **Только серверный плагин:** ванильные и модовые клиенты заходят без каких-либо модификаций.
+- **Чисто Java-ядро `:common`:** вся корреляция, биометрия, IP-разведка, хранилище SQLite WAL, ядро Anti-Raid, экспорт досье и вебхуки не имеют ни одного импорта Bukkit.
 
 ## Команды и права
 
-### Криминалистика (`/trace`, алиасы: `/fp`, `/fingerprint`, `/tracesentinel`)
+### Криминалистика (`/trace`, алиасы: `/fp`, `/fingerprint`, `/fcheck`, `/tracesentinel`)
 
 | Команда | Описание |
-| :--- | :--- |
+|---|---|
 | `/trace profile <ник>` | Полная карточка профиля (IP, ASN, тип сети, клиент/моды, мышь, кэш ресурспака, кластер) |
 | `/trace alts <ник> [all]` | Кластер связанных аккаунтов и ранжированный список совпадений |
 | `/trace compare <ник1> <ник2>` | Подробный разбор всех аргументов «за» и «против» пары |
@@ -103,10 +118,10 @@ TraceSentinel решает обе проблемы:
 | `/trace export <ник> [json\|md]` | Экспорт досье игрока в JSON или Markdown |
 | `/trace reload` | Перезагрузка `config.yml`, `asn-rules.yml` и локализации |
 
-### Защита от рейда (`/antiraid`)
+### Защита от рейда (`/antiraid`, алиас: `/ar`)
 
 | Команда | Описание |
-| :--- | :--- |
+|---|---|
 | `/antiraid status` | Текущий режим защиты, таймер, счётчики отбитых входов/спама, кикнутых ботов и IP |
 | `/antiraid on [мин]` | Вручную включить режим рейда (`1–180` мин, по умолчанию `10`) |
 | `/antiraid off` | Выключить режим рейда и очистить временный блок IP |
@@ -117,30 +132,80 @@ TraceSentinel решает обе проблемы:
 ### Права доступа
 
 | Право | По умолчанию | Описание |
-| :--- | :---: | :--- |
+|---|:---:|---|
 | `tracesentinel.forensics` | `op` | Доступ к `/trace` / `/fp` (при `stealth.op-only-forensics: true` дополнительно ограничен только OP/консолью) |
 | `tracesentinel.antiraid` | `op` | Управление `/antiraid`, получение алертов рейда и обход карантина чата |
-| `tracesentinel.admin` | `op` | Административные действия, включая `/trace reload` и `/trace export` |
+| `tracesentinel.admin` | `op` | Административные действия, включая `/trace reload` и `/trace export` (включает `forensics` и `antiraid`) |
 
----
+## Настройки
 
-## Мягкие интеграции (Soft-Depend)
+Файл `plugins/TraceSentinel/config.yml` создаётся при первом запуске и перечитывается на лету командой `/trace reload`. Языковые файлы лежат в `plugins/TraceSentinel/lang/` (встроены `en_US.yml` и `ru_RU.yml`), а пользовательские правила ASN/rDNS — в `plugins/TraceSentinel/asn-rules.yml`.
+
+<details>
+<summary><b>Основные параметры <code>config.yml</code></b></summary>
+
+| Раздел / Ключ | По умолчанию | Назначение |
+|---|---|---|
+| `language` | `"en_US"` | Активный файл локализации (`en_US`, `ru_RU` или свой язык в `lang/`) |
+| `stealth.op-only-forensics` | `true` | Ограничивает `/trace` / `/fp` / `/alts` только OP и консолью, скрывая их из Tab и подменяя на «неизвестная команда» |
+| `stealth.hide-external-ip-commands` | `true` | Также скрывает `/dupeip`, `/ipreport`, `/iphistory`, `/geoip` от не-OP |
+| `stealth.extra-hidden-commands` | `[]` | Дополнительные команды (без `/`), скрываемые от не-OP |
+| `forensics.twin-alert-threshold` | `80` | Минимальный балл (`60–100`) для оповещения о высоковероятном твинке |
+| `forensics.ban-evasion-threshold` | `70` | Минимальный балл (`55–95`) для тревоги об обходе бана |
+| `forensics.collect-mouse-sensitivity` | `true` | Сбор биометрии чувствительности мыши через пакеты вращения PacketEvents |
+| `forensics.collect-resource-pack-cache` | `true` | Определение кэша ресурспака на 1-м входе по таймингам загрузки |
+| `forensics.log-timezone` | `"UTC"` | Часовой пояс IANA для отметок времени в `forensics.log` |
+| `ip-intel.cache-ttl-days` | `7` | Срок кеширования успешных IP-ответов в SQLite (дней) |
+| `ip-intel.retry-failed-minutes` | `5` | Пауза перед повтором неудачного запроса (ошибки никогда не кешируются на 24 ч) |
+| `ip-intel.requests-per-minute` / `burst-capacity` | `30` / `10` | Ограничитель частоты исходящих HTTP-запросов (token-bucket) |
+| `ip-intel.custom-asn-rules-file` | `"asn-rules.yml"` | Пользовательский файл правил ASN/rDNS в `plugins/TraceSentinel/` |
+| `discord-webhook.*` | `enabled: false` | URL вебхука, имя сервера и флаги событий (`alt-match`, `ban-evasion`, `vpn-join`, `brand-spoof`, `watchlist`, `raid-activated`) |
+| `anti-raid.new-ip-window-seconds` / `new-ip-threshold` | `15` / `5` | Порог наплыва уникальных новых IP для автозапуска `RAID_ACTIVE` |
+| `anti-raid.per-ip-prelogin-threshold` | `6` | O(1) антифлуд с одного IP до обращения к базе авторизации |
+| `anti-raid.register-window-seconds` / `register-threshold` | `20` / `4` | Порог волны регистраций для автозапуска `RAID_ACTIVE` |
+| `anti-raid.raid-duration-minutes` | `10` | Базовая длительность щита (автопродление до 30 мин при активной волне) |
+| `anti-raid.newbie-chat-delay-seconds` / `newbie-min-move-blocks` | `20` / `2.0` | Карантин чата для новых аккаунтов и минимальная дистанция движения |
+| `anti-raid.cross-account-spam-*` | `15 с` / `20` симв. / `3` акк. | Окно и пороги кросс-аккаунтного гомоглиф-антиспама |
+| `integrations.*` | `auto` / `true` | Выбор и переключение `packetevents`, `punishments`, `auth`, `simple-voice-chat` и `placeholderapi` |
+
+</details>
+
+## Мягкие интеграции и PlaceholderAPI
 
 TraceSentinel работает **без обязательных зависимостей** и автоматически подключает дополнительные источники сигналов при наличии плагинов:
 
 | Плагин | Возможности |
-| :--- | :--- |
-| **PacketEvents** *(Рекомендуется)* | Перехват адреса подключения (Handshake), LoginStart UUID, чистых C2S каналов `minecraft:brand` / `minecraft:register` и zero-allocation биометрии мыши |
+|---|---|
+| **[PacketEvents](https://modrinth.com/plugin/packetevents)** *(Рекомендуется)* | Перехват адреса подключения (Handshake), LoginStart UUID, чистых C2S каналов `minecraft:brand` / `minecraft:register` и zero-allocation биометрии мыши |
 | **LiteBans / LibertyBans / AdvancedBan / Vanilla** | Автоматическая подгрузка активных банов, причин и истории IP для мгновенного выявления обхода банов |
 | **AuthMe / nLogin / Online-Mode** | Проверка статуса регистрации на pre-login для Fail-Closed Anti-Raid и фиксация дат создания аккаунтов |
-| **Simple Voice Chat** | Определение установленного и подключённого голосового мода как дополнительного признака |
-| **PlaceholderAPI** | Плейсхолдеры `%tracesentinel_raid_active%`, `%tracesentinel_raid_remaining%`, `%tracesentinel_profiles%`, `%tracesentinel_cluster_size%`, `%tracesentinel_mouse_sens%`, `%tracesentinel_net_class%`, `%tracesentinel_blocked_logins%` |
+| **[Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat)** | Определение установленного и подключённого голосового мода как дополнительного признака |
+| **[PlaceholderAPI](https://hangar.papermc.io/HelpChat/PlaceholderAPI)** | 13 живых плейсхолдеров в пространстве `%tracesentinel_*%` |
 
----
+<details>
+<summary><b>Все плейсхолдеры PlaceholderAPI (<code>%tracesentinel_*%</code>)</b></summary>
+
+| Плейсхолдер | Значение |
+|---|---|
+| `%tracesentinel_raid_active%` | `true` или `false` |
+| `%tracesentinel_raid_remaining%` | Оставшееся время щита в секундах (`0` в режиме ожидания) |
+| `%tracesentinel_raid_reason%` | Причина активации текущего рейдового щита |
+| `%tracesentinel_profiles%` | Общее число загруженных профилей |
+| `%tracesentinel_cluster_size%` | Размер графового кластера твинков игрока |
+| `%tracesentinel_mouse_sens%` | Стабилизированная чувствительность мыши (например, `100%` или `N/A`) |
+| `%tracesentinel_net_class%` | Локализованный класс сети игрока |
+| `%tracesentinel_blocked_logins%` | Всего отбитых pre-login подключений |
+| `%tracesentinel_blocked_chat%` | Всего заблокированных спам-сообщений и команд |
+| `%tracesentinel_kicked_bots%` | Всего кикнутых рейдовых ботов |
+| `%tracesentinel_flagged_bots%` | Число текущих помеченных бот-аккаунтов |
+| `%tracesentinel_shadow_muted%` | `true`, если игрок в теневом муте по правилу наблюдения |
+| `%tracesentinel_brand%` | Зафиксированный бренд клиента |
+
+</details>
 
 ## Публичное API для разработчиков
 
-Сторонние плагины могут получать данные TraceSentinel через Bukkit `ServicesManager`:
+Сторонние плагины могут получать данные TraceSentinel через Bukkit `ServicesManager` (или `TraceSentinelAPI.get()`) и подписываться на события (`AltMatchDetectedEvent`, `BanEvasionDetectedEvent`, `RaidStateChangeEvent`, `WatchlistTriggeredEvent`):
 
 ```java
 import com.kasper.tracesentinel.api.TraceSentinelAPI;
@@ -156,22 +221,26 @@ if (api != null) {
 }
 ```
 
----
+## Вопросы и проблемы
 
-## Сборка из исходников
+- **Почему модераторы видят «Неизвестная команда» при вводе `/trace`?** По умолчанию `stealth.op-only-forensics: true` оставляет команды криминалистики только для OP и консоли, защищая чувствительные данные от утечек. Выставьте `stealth.op-only-forensics: false` в `config.yml`, если нужно открыть доступ не-OP персоналу с правом `tracesentinel.forensics`.
+- **Будет ли TraceSentinel работать без PacketEvents?** Да — Anti-Raid, IP/ASN-разведка, интеграции банов и авторизации, списки наблюдения, экспорт досье и Discord Webhooks работают без зависимостей. Установка PacketEvents добавляет биометрию мыши, перехват адреса подключения и чистые C2S-каналы модов.
+- **Как обрабатываются братья и сёстры на одном домашнем Wi-Fi?** Два аккаунта, активно играющие одновременно `>= 60 секунд`, получают статус `CO_ONLINE_SEPARATED` (штраф `-45` и потолок `45%`). Пару также можно навсегда разделить командой `/trace unlink <ник1> <ник2> братья`.
+- **Как добавить региональные правила ISP, CGNAT или VPN?** Создайте или отредактируйте `plugins/TraceSentinel/asn-rules.yml` и выполните `/trace reload`.
+- **Нашли ошибку или есть идея?** [Создайте issue на GitHub](https://github.com/Shamanalle/trace-sentinel/issues).
 
-Требуется **Java 21**:
+## Сборка
+
+Требуется **JDK 21**:
 
 ```bash
-git clone https://github.com/Shamanalle/TraceSentinel.git
-cd TraceSentinel
+git clone https://github.com/Shamanalle/trace-sentinel.git
+cd trace-sentinel
 ./gradlew clean :common:test :bukkit:shadowJar
 ```
 
-Готовый JAR появится по пути `bukkit/build/libs/TraceSentinel-1.0.0.jar`.
-
----
+Готовый JAR появится по пути `bukkit/build/libs/TraceSentinel-1.0.0.jar`. Устройство модулей, добавление правил ASN и проверки описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Лицензия
 
-Распространяется под лицензией [MIT](LICENSE). Copyright © 2026 Shamanalle.
+[MIT](LICENSE).

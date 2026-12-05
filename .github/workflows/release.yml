@@ -1,4 +1,9 @@
-name: Release
+name: Publish Release
+
+# Publishes the release for plugin_version from gradle.properties: tests and builds the plugin jar,
+# extracts notes from CHANGELOG.md, and attaches TraceSentinel-<version>.jar. Starts either from a
+# pushed tag (vX.Y.Z) or by hand (Actions -> Publish Release -> Run workflow on main), in which case
+# the tag is created too. Then the file goes to Modrinth, CurseForge and Hangar through publish.yml.
 
 on:
   push:
@@ -6,86 +11,105 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Release tag (e.g. v1.0.0)'
-        required: true
-        type: string
+      skip_ingame:
+        description: 'Skip the in-game tests (when the same commit already passed them on its pull request)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  # Real Paper/Purpur servers with TraceSentinel must start and pass smoke tests before publishing
+  ingame:
+    name: In-game tests
+    if: ${{ !inputs.skip_ingame }}
+    uses: ./.github/workflows/ingame.yml
+
   release:
-    name: Build & Create GitHub Release
+    name: Build & publish
+    needs: ingame
+    # Runs after the in-game tests pass, or without them when they were skipped on purpose
+    if: ${{ !cancelled() && (needs.ingame.result == 'success' || needs.ingame.result == 'skipped') }}
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Determine release version
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Resolve the release tag
         id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
-          VERSION="${TAG#v}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          version=$(grep '^plugin_version=' gradle.properties | cut -d= -f2)
+          tag="v${version}"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            if [ "${tag}" != "${GITHUB_REF_NAME}" ]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} does not match plugin_version ${version}"
+              exit 1
+            fi
+          else
+            if [ "${GITHUB_REF_NAME}" != "main" ]; then
+              echo "::error::Run the release from main, not ${GITHUB_REF_NAME}"
+              exit 1
+            fi
+            if gh release view "${tag}" > /dev/null 2>&1; then
+              echo "::error::Release ${tag} already exists; raise plugin_version first"
+              exit 1
+            fi
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          # release, beta or alpha, from .github/publish.json; a beta or alpha gets it in the release name
+          channel=$(jq -r '.channel // "release"' .github/publish.json)
+          if [ "${channel}" = "release" ]; then
+            echo "name=${tag}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${tag} (${channel})" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Run tests and build release JAR
-        run: |
-          chmod +x gradlew
-          ./gradlew clean :common:test :bukkit:shadowJar \
-            -Pplugin_version="${{ steps.meta.outputs.version }}" \
-            --no-daemon --stacktrace
+      - name: Test & build
+        run: bash .github/scripts/net-retry.sh --started '^> Task :common:test' -- ./gradlew clean :common:test :bukkit:shadowJar --no-daemon
 
-      - name: Generate SHA-256 checksums
-        run: |
-          cd bukkit/build/libs
-          for f in TraceSentinel-*.jar; do
-            sha256sum "$f" > "${f}.sha256"
-          done
-          ls -la
+      - name: Release notes from CHANGELOG.md
+        run: bash .github/scripts/release-notes.sh "${{ steps.meta.outputs.tag }}" > release_body.md
 
-      - name: Extract release notes from CHANGELOG.md
-        run: |
-          python3 - <<'PY'
-          import re
-          version = "${{ steps.meta.outputs.version }}"
-          with open("CHANGELOG.md", "r", encoding="utf-8") as f:
-              text = f.read()
-
-          pattern = re.compile(
-              r"^##\s+\[?" + re.escape(version) + r"\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
-              re.MULTILINE | re.DOTALL,
-          )
-          match = pattern.search(text)
-          if match and match.group(1).strip():
-              notes = match.group(1).strip()
-          else:
-              first = re.search(r"^##\s+[^\n]*\n(.*?)(?=^##\s+|\Z)", text, re.MULTILINE | re.DOTALL)
-              notes = first.group(1).strip() if first else f"Release {version}"
-
-          with open("RELEASE_NOTES.md", "w", encoding="utf-8") as out:
-              out.write(notes + "\n")
-          PY
-
-      - name: Publish GitHub Release
+      - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: TraceSentinel ${{ steps.meta.outputs.tag }}
-          body_path: RELEASE_NOTES.md
-          draft: false
-          prerelease: ${{ contains(steps.meta.outputs.tag, '-') }}
-          files: |
-            bukkit/build/libs/TraceSentinel-*.jar
-            bukkit/build/libs/TraceSentinel-*.jar.sha256
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.meta.outputs.name }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          files: bukkit/build/libs/TraceSentinel-${{ steps.meta.outputs.version }}.jar
+          body_path: release_body.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Uploads the same jar to Modrinth, CurseForge and Hangar (skipped while their ids or tokens are not set)
+  stores:
+    name: Modrinth, CurseForge & Hangar
+    needs: release
+    # Without this it would be skipped along with the in-game tests when they are skipped
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets: inherit

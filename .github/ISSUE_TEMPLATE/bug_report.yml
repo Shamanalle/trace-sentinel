@@ -1,0 +1,75 @@
+name: "🐞 Bug report / Ошибка"
+description: "Something is broken, a false positive occurred, or the plugin threw an error / Что-то работает не так, ложное срабатывание или ошибка плагина"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report! Exact server versions, optional plugins and logs make it much faster to fix.
+        Please redact real player IP addresses before posting logs publicly.
+
+        Спасибо за отчёт! Точные версии ядра, установленные плагины и логи ускорят исправление.
+        Пожалуйста, скройте реальные IP-адреса игроков перед публикацией логов.
+
+  - type: dropdown
+    id: server_software
+    attributes:
+      label: "Server software / Ядро сервера"
+      options:
+        - Paper
+        - Purpur
+        - "Other Paper fork / Другой форк Paper"
+    validations:
+      required: true
+
+  - type: input
+    id: mc_version
+    attributes:
+      label: "Minecraft version / Версия Minecraft"
+      placeholder: "1.21.4"
+    validations:
+      required: true
+
+  - type: input
+    id: plugin_version
+    attributes:
+      label: "TraceSentinel version / Версия TraceSentinel"
+      description: "The file name from your plugins folder / Имя файла из папки plugins"
+      placeholder: "TraceSentinel-1.0.0.jar"
+    validations:
+      required: true
+
+  - type: input
+    id: server_version
+    attributes:
+      label: "Server build / Версия и билд ядра"
+      placeholder: "Paper 1.21.4 build 222 / Purpur 1.21.4"
+
+  - type: textarea
+    id: integrations
+    attributes:
+      label: "Optional integrations & proxy / Интеграции и прокси"
+      description: "PacketEvents, PlaceholderAPI, Simple Voice Chat, LiteBans, LibertyBans, AdvancedBan, AuthMe, nLogin, Velocity/BungeeCord…"
+
+  - type: textarea
+    id: what
+    attributes:
+      label: "What happened and what did you expect? / Что произошло и что вы ожидали?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce / Как воспроизвести"
+      placeholder: |
+        1. /trace profile <player>
+        2. /antiraid status
+        3. …
+
+  - type: textarea
+    id: log
+    attributes:
+      label: "Log or stack trace / Лог или стектрейс"
+      description: "Relevant lines from logs/latest.log (redact private player IPs) / Строки из logs/latest.log (скройте приватные IP игроков)"
+      render: text

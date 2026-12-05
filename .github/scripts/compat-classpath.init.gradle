@@ -1,0 +1,44 @@
+// Used by compat-bukkit.yml and compat-26.yml to write :bukkit's resolved classpath
+// into bukkit/build/compat-classpath.txt for LinkCheck.java without modifying bukkit/build.gradle.
+//
+// Optional Gradle properties:
+//   -PcompatPaperApi=<version>    swaps io.papermc.paper:paper-api to the target release
+//   -PcompatJvmVersion=<int>      TargetJvmVersion attribute for resolving newer Paper APIs (default 25)
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.LibraryElements
+import org.gradle.api.attributes.Usage
+import org.gradle.api.attributes.java.TargetJvmVersion
+
+allprojects { proj ->
+    if (proj.path == ':bukkit') {
+        proj.tasks.register('writeCompatClasspath') {
+            doLast {
+                def files
+                def apiOverride = proj.findProperty('compatPaperApi')?.toString()
+                if (apiOverride) {
+                    def compatCfg = proj.configurations.detachedConfiguration(
+                            proj.dependencies.create("io.papermc.paper:paper-api:${apiOverride}")
+                    )
+                    proj.configurations.compileOnly.dependencies.each { dep ->
+                        if (!(dep.group == 'io.papermc.paper' && dep.name == 'paper-api')) {
+                            compatCfg.dependencies.add(dep)
+                        }
+                    }
+                    def jvmVer = proj.findProperty('compatJvmVersion')?.toString()
+                    compatCfg.attributes {
+                        attribute(Usage.USAGE_ATTRIBUTE, proj.objects.named(Usage, Usage.JAVA_API))
+                        attribute(Category.CATEGORY_ATTRIBUTE, proj.objects.named(Category, Category.LIBRARY))
+                        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, proj.objects.named(LibraryElements, LibraryElements.JAR))
+                        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, jvmVer ? Integer.parseInt(jvmVer) : 25)
+                    }
+                    files = compatCfg.resolve()
+                } else {
+                    files = proj.configurations.compileClasspath.files
+                }
+                def out = proj.file('build/compat-classpath.txt')
+                out.parentFile.mkdirs()
+                out.text = files.collect { it.absolutePath }.join('\n') + '\n'
+            }
+        }
+    }
+}

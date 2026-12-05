@@ -1,230 +1,183 @@
-name: Publish to Stores
+name: Publish to Modrinth, CurseForge & Hangar
+
+# Uploads the plugin jar of one GitHub release to Modrinth, CurseForge (Bukkit Plugins) and Hangar.
+# The file is downloaded directly from the GitHub release, so the stores get the exact artifact
+# GitHub has (never rebuilt). Runs after "Publish Release", or by hand
+# (Actions -> Publish to Modrinth, CurseForge & Hangar -> Run workflow) for an existing release tag.
+#
+# Project ids live in .github/publish.json (read from the workflow's own commit, so a tag released
+# before the file existed can still be uploaded); the tokens are the MODRINTH_TOKEN, CURSEFORGE_TOKEN
+# and HANGAR_TOKEN secrets. A store whose id or token is missing is skipped with a warning.
 
 on:
-  release:
-    types: [ published ]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v1.0.0)'
-        required: true
+        description: 'Release tag, e.g. v1.0.0'
         type: string
+        required: true
+      stores:
+        description: 'Where to upload'
+        type: choice
+        options: [all, modrinth, curseforge-plugin, hangar]
+        default: all
 
 permissions:
   contents: read
 
 jobs:
-  publish:
-    name: Publish to Modrinth, CurseForge & Hangar
+  config:
+    name: Check settings
     runs-on: ubuntu-latest
+    outputs:
+      modrinth: ${{ steps.ids.outputs.modrinth }}
+      curseforge_plugin: ${{ steps.ids.outputs.curseforge_plugin }}
+      hangar: ${{ steps.ids.outputs.hangar }}
+      channel: ${{ steps.ids.outputs.channel }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+
+      - name: Read project ids and tokens
+        id: ids
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          HANGAR_TOKEN: ${{ secrets.HANGAR_TOKEN }}
+          # Only when run by hand; a release always uploads to all configured stores
+          STORES: ${{ inputs.stores || 'all' }}
+        run: |
+          modrinth=$(jq -r '.modrinth // ""' .github/publish.json)
+          curseforge_plugin=$(jq -r '.curseforge_plugin // ""' .github/publish.json)
+          hangar=$(jq -r '.hangar // ""' .github/publish.json)
+          if [ -z "${modrinth}" ] || [ -z "${MODRINTH_TOKEN}" ]; then
+            echo "::warning::Modrinth skipped: set \"modrinth\" in .github/publish.json and the MODRINTH_TOKEN secret"
+            modrinth=""
+          fi
+          if [ -z "${curseforge_plugin}" ] || [ -z "${CURSEFORGE_TOKEN}" ]; then
+            echo "::warning::CurseForge plugin skipped: set \"curseforge_plugin\" in .github/publish.json and the CURSEFORGE_TOKEN secret"
+            curseforge_plugin=""
+          fi
+          if [ -z "${hangar}" ] || [ -z "${HANGAR_TOKEN}" ]; then
+            echo "::warning::Hangar skipped: set \"hangar\" in .github/publish.json and the HANGAR_TOKEN secret"
+            hangar=""
+          fi
+          case "${STORES}" in
+            modrinth) curseforge_plugin=""; hangar="" ;;
+            curseforge-plugin) modrinth=""; hangar="" ;;
+            hangar) modrinth=""; curseforge_plugin="" ;;
+          esac
+          echo "modrinth=${modrinth}" >> "$GITHUB_OUTPUT"
+          echo "curseforge_plugin=${curseforge_plugin}" >> "$GITHUB_OUTPUT"
+          echo "hangar=${hangar}" >> "$GITHUB_OUTPUT"
+          # release, beta or alpha
+          echo "channel=$(jq -r '.channel // "release"' .github/publish.json)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: ${{ matrix.name }}
+    needs: config
+    if: needs.config.outputs.modrinth != '' || needs.config.outputs.curseforge_plugin != '' || needs.config.outputs.hangar != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - name: Paper/Purpur plugin (1.20.4 – 26.3)
+            file: TraceSentinel-{v}.jar
+            target: paper
+            loaders: paper purpur
+            game-versions: 1.20.4 1.20.5 1.20.6 1.21 1.21.1 1.21.2 1.21.3 1.21.4 1.21.5 1.21.6 1.21.7 1.21.8 1.21.9 1.21.10 1.21.11 26.1 26.1.1 26.1.2 26.2 26.3
+            java: 21
+            dependencies: packetevents(optional) placeholderapi(optional) simple-voice-chat(optional)
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Determine version & build JAR
-        id: build
-        run: |
-          TAG="${{ inputs.tag || github.event.release.tag_name || github.ref_name }}"
-          VERSION="${TAG#v}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          chmod +x gradlew
-          ./gradlew clean :common:test :bukkit:shadowJar \
-            -Pplugin_version="${VERSION}" \
-            --no-daemon --stacktrace
-
-      - name: Publish artifacts via .github/publish.json
+      - name: Download the release file and notes
+        id: files
         env:
-          RELEASE_VERSION: ${{ steps.build.outputs.version }}
-          RELEASE_TAG: ${{ steps.build.outputs.tag }}
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          MODRINTH_PROJECT_ID: ${{ secrets.MODRINTH_PROJECT_ID }}
-          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
-          CURSEFORGE_PROJECT_ID: ${{ secrets.CURSEFORGE_PROJECT_ID }}
-          HANGAR_API_TOKEN: ${{ secrets.HANGAR_API_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          PATTERN: ${{ matrix.file }}
+          LOADERS: ${{ matrix.loaders }}
+          GAME_VERSIONS: ${{ matrix.game-versions }}
+          DEPENDENCIES: ${{ matrix.dependencies }}
         run: |
-          python3 - <<'PY'
-          import glob, json, mimetypes, os, re, urllib.error, urllib.request, uuid
+          # mc-publish takes lists one item per line
+          for name in LOADERS GAME_VERSIONS DEPENDENCIES; do
+            output=$(echo "${name}" | tr 'A-Z_' 'a-z-')
+            { echo "${output}<<EOF"; tr ' ' '\n' <<< "${!name}"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          done
+          version="${TAG#v}"
+          file="${PATTERN//\{v\}/${version}}"
+          if ! gh release download "${TAG}" --pattern "${file}" --dir dist; then
+            echo "::error::No ${file} file in release ${TAG}"
+            exit 1
+          fi
+          bash .github/scripts/release-notes.sh "${TAG}" > dist/notes.md
+          echo "file=dist/${file}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-          with open(".github/publish.json", "r", encoding="utf-8") as f:
-              cfg = json.load(f)
+      - name: Upload to Modrinth
+        if: needs.config.outputs.modrinth != ''
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          modrinth-id: ${{ needs.config.outputs.modrinth }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          # Older versions stay featured: unfeaturing them would need the token's "Write versions" scope
+          modrinth-unfeature-mode: none
+          files: ${{ steps.files.outputs.file }}
+          name: ${{ steps.files.outputs.version }} · ${{ matrix.name }}
+          version: ${{ steps.files.outputs.version }}+${{ matrix.target }}
+          version-type: ${{ needs.config.outputs.channel }}
+          changelog-file: dist/notes.md
+          loaders: ${{ steps.files.outputs.loaders }}
+          game-versions: ${{ steps.files.outputs.game-versions }}
+          java: ${{ matrix.java }}
+          dependencies: ${{ steps.files.outputs.dependencies }}
 
-          version = os.environ["RELEASE_VERSION"]
-          tag = os.environ["RELEASE_TAG"]
-          jars = sorted(glob.glob(cfg["project"]["artifact_glob"]))
-          if not jars:
-              raise SystemExit(f"No JAR matched {cfg['project']['artifact_glob']}")
-          jar_path = jars[0]
-          jar_name = os.path.basename(jar_path)
-          with open(jar_path, "rb") as jf:
-              jar_bytes = jf.read()
+      - name: Upload to CurseForge (Bukkit Plugins)
+        if: needs.config.outputs.curseforge_plugin != ''
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          PROJECT: ${{ needs.config.outputs.curseforge_plugin }}
+          FILE: ${{ steps.files.outputs.file }}
+          NAME: ${{ steps.files.outputs.version }} · ${{ matrix.name }}
+          CHANNEL: ${{ needs.config.outputs.channel }}
+          GAME_VERSIONS: ${{ matrix.game-versions }}
+        run: |
+          # shellcheck disable=SC2086
+          bash .github/scripts/curseforge-bukkit.sh "${PROJECT}" "${FILE}" "${NAME}" "${CHANNEL}" dist/notes.md ${GAME_VERSIONS}
 
-          with open(cfg["project"]["changelog_file"], "r", encoding="utf-8") as cf:
-              changelog_text = cf.read()
-          m = re.search(
-              r"^##\s+\[?" + re.escape(version) + r"\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
-              changelog_text,
-              re.MULTILINE | re.DOTALL,
-          )
-          changelog = m.group(1).strip() if m and m.group(1).strip() else f"TraceSentinel {tag}"
-          game_versions = cfg["compatibility"]["game_versions"]
+      - name: Upload to Hangar
+        if: needs.config.outputs.hangar != ''
+        env:
+          HANGAR_TOKEN: ${{ secrets.HANGAR_TOKEN }}
+          PROJECT: ${{ needs.config.outputs.hangar }}
+          FILE: ${{ steps.files.outputs.file }}
+          VERSION: ${{ steps.files.outputs.version }}
+          CHANNEL: ${{ needs.config.outputs.channel }}
+          GAME_VERSIONS: ${{ matrix.game-versions }}
+        run: |
+          # shellcheck disable=SC2086
+          bash .github/scripts/hangar-upload.sh "${PROJECT}" "${FILE}" "${VERSION}" "${CHANNEL}" dist/notes.md ${GAME_VERSIONS}
 
-          def multipart_body(fields, files):
-              boundary = "----TraceSentinelBoundary" + uuid.uuid4().hex
-              parts = []
-              for name, value in fields.items():
-                  parts.append(f"--{boundary}\r\n".encode())
-                  parts.append(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode())
-                  parts.append(value.encode("utf-8") if isinstance(value, str) else value)
-                  parts.append(b"\r\n")
-              for name, (filename, content, content_type) in files.items():
-                  parts.append(f"--{boundary}\r\n".encode())
-                  parts.append(
-                      f'Content-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
-                      f"Content-Type: {content_type}\r\n\r\n".encode()
-                  )
-                  parts.append(content)
-                  parts.append(b"\r\n")
-              parts.append(f"--{boundary}--\r\n".encode())
-              return b"".join(parts), f"multipart/form-data; boundary={boundary}"
-
-          # 1. Modrinth
-          mr_cfg = cfg.get("modrinth", {})
-          mr_token = os.environ.get("MODRINTH_TOKEN", "").strip()
-          mr_project = os.environ.get("MODRINTH_PROJECT_ID", "").strip() or mr_cfg.get("project_id", "").strip()
-          if mr_cfg.get("enabled") and mr_token and mr_project:
-              payload = {
-                  "name": f"TraceSentinel {version}",
-                  "version_number": version,
-                  "changelog": changelog,
-                  "dependencies": mr_cfg.get("dependencies", []),
-                  "game_versions": game_versions,
-                  "version_type": mr_cfg.get("version_type", "release"),
-                  "loaders": mr_cfg.get("loaders", ["paper", "purpur"]),
-                  "featured": bool(mr_cfg.get("featured", True)),
-                  "project_id": mr_project,
-                  "file_parts": ["file"],
-              }
-              body, ctype = multipart_body(
-                  {"data": json.dumps(payload)},
-                  {"file": (jar_name, jar_bytes, "application/java-archive")},
-              )
-              req = urllib.request.Request(
-                  "https://api.modrinth.com/v2/version",
-                  data=body,
-                  method="POST",
-                  headers={
-                      "Authorization": mr_token,
-                      "Content-Type": ctype,
-                      "User-Agent": "Shamanalle/TraceSentinel-CI/1.0",
-                  },
-              )
-              with urllib.request.urlopen(req, timeout=60) as resp:
-                  print(f"[Modrinth] Published ({resp.status})")
-          else:
-              print("[Modrinth] Skipped (MODRINTH_TOKEN or MODRINTH_PROJECT_ID not configured).")
-
-          # 2. CurseForge Bukkit Plugins
-          cf_cfg = cfg.get("curseforge_plugin", {})
-          cf_token = os.environ.get("CURSEFORGE_TOKEN", "").strip()
-          cf_project = os.environ.get("CURSEFORGE_PROJECT_ID", "").strip() or cf_cfg.get("project_id", "").strip()
-          if cf_cfg.get("enabled") and cf_token and cf_project:
-              gv_req = urllib.request.Request(
-                  "https://minecraft.curseforge.com/api/game/versions",
-                  headers={"X-Api-Token": cf_token, "User-Agent": "Shamanalle/TraceSentinel-CI/1.0"},
-              )
-              with urllib.request.urlopen(gv_req, timeout=30) as resp:
-                  cf_versions = json.loads(resp.read().decode("utf-8"))
-              wanted = set(game_versions) | {l.capitalize() for l in cf_cfg.get("loaders", ["paper", "purpur"])} | {"Java 21"}
-              version_ids = [v["id"] for v in cf_versions if v.get("name") in wanted]
-              metadata = {
-                  "changelog": changelog,
-                  "changelogType": "markdown",
-                  "displayName": f"TraceSentinel {version}",
-                  "gameVersions": version_ids,
-                  "releaseType": cf_cfg.get("release_type", "release"),
-                  "relations": {
-                      "projects": [
-                          {"slug": s, "type": "optionalDependency"}
-                          for s in cf_cfg.get("relations", {}).get("optional", [])
-                      ]
-                  },
-              }
-              body, ctype = multipart_body(
-                  {"metadata": json.dumps(metadata)},
-                  {"file": (jar_name, jar_bytes, "application/java-archive")},
-              )
-              req = urllib.request.Request(
-                  f"https://minecraft.curseforge.com/api/projects/{cf_project}/upload-file",
-                  data=body,
-                  method="POST",
-                  headers={
-                      "X-Api-Token": cf_token,
-                      "Content-Type": ctype,
-                      "User-Agent": "Shamanalle/TraceSentinel-CI/1.0",
-                  },
-              )
-              with urllib.request.urlopen(req, timeout=60) as resp:
-                  print(f"[CurseForge] Published ({resp.status})")
-          else:
-              print("[CurseForge] Skipped (CURSEFORGE_TOKEN or CURSEFORGE_PROJECT_ID not configured).")
-
-          # 3. Hangar
-          hg_cfg = cfg.get("hangar", {})
-          hg_token = os.environ.get("HANGAR_API_TOKEN", "").strip()
-          if hg_cfg.get("enabled") and hg_token:
-              auth_req = urllib.request.Request(
-                  f"https://hangar.papermc.io/api/v1/authenticate?apiKey={hg_token}",
-                  method="POST",
-                  headers={"User-Agent": "Shamanalle/TraceSentinel-CI/1.0"},
-              )
-              with urllib.request.urlopen(auth_req, timeout=30) as resp:
-                  jwt_token = json.loads(resp.read().decode("utf-8"))["token"]
-              platform = hg_cfg.get("platform", "PAPER")
-              opt_deps = [
-                  {
-                      "name": d["name"],
-                      "required": False,
-                      "externalUrl": d.get("external_url", ""),
-                  }
-                  for d in hg_cfg.get("dependencies", {}).get("optional", [])
-              ]
-              version_upload = {
-                  "version": version,
-                  "channel": hg_cfg.get("channel", "Release"),
-                  "description": changelog,
-                  "files": [{"platforms": [platform]}],
-                  "platformDependencies": {platform: game_versions},
-                  "pluginDependencies": {platform: opt_deps},
-              }
-              body, ctype = multipart_body(
-                  {"versionUpload": json.dumps(version_upload)},
-                  {"files": (jar_name, jar_bytes, "application/java-archive")},
-              )
-              owner = hg_cfg["owner"]
-              slug = hg_cfg["slug"]
-              req = urllib.request.Request(
-                  f"https://hangar.papermc.io/api/v1/projects/{owner}/{slug}/versions",
-                  data=body,
-                  method="POST",
-                  headers={
-                      "Authorization": f"HangarAuth {jwt_token}",
-                      "Content-Type": ctype,
-                      "User-Agent": "Shamanalle/TraceSentinel-CI/1.0",
-                  },
-              )
-              with urllib.request.urlopen(req, timeout=60) as resp:
-                  print(f"[Hangar] Published ({resp.status})")
-          else:
-              print("[Hangar] Skipped (HANGAR_API_TOKEN not configured).")
-          PY
+  verify:
+    name: Check the stores
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result != 'skipped' }}
+    # Warnings only: CurseForge's file list (via cfwidget) can lag a few minutes behind the upload
+    uses: ./.github/workflows/check-stores.yml
+    with:
+      tag: ${{ inputs.tag }}
+      warn-only: true
+    secrets: inherit

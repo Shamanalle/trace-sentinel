@@ -1,153 +1,90 @@
-name: In-Game Smoke Test
+name: In-game tests
+
+# Starts real Paper and Purpur servers with TraceSentinel (.github/scripts/server-smoke.sh): each
+# must come up cleanly, enable TraceSentinel with 0 errors, answer /trace and /antiraid console
+# commands with localized messages (no raw i18n keys), initialize config.yml / asn-rules.yml /
+# lang files / SQLite WAL forensics.db, and shut down without exceptions. release.yml runs this
+# first and stops when it fails.
+#
+# A download that fails on the way (a timeout, a reset connection, HTTP 429 / 5xx; see
+# .github/scripts/net-failure.sh) is tried once more and leaves a warning on the run.
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ "main" ]
+  push:
+    branches: [ "main" ]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ingame-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  paper-smoke-test:
-    name: Paper Headless Smoke Test
+  build:
+    name: Build the plugin JAR
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
-
+      - name: Check the network retry
+        run: bash .github/scripts/net-retry-selftest.sh
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '21'
-
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Build TraceSentinel JAR
+      - name: Build
         run: |
           chmod +x gradlew
-          ./gradlew clean :bukkit:shadowJar --no-daemon --stacktrace
-
-      - name: Prepare headless Paper server
-        run: |
-          mkdir -p run-server/plugins
-          cp bukkit/build/libs/TraceSentinel-*.jar run-server/plugins/
-          echo "eula=true" > run-server/eula.txt
-          cat <<'EOF' > run-server/server.properties
-          online-mode=false
-          level-type=minecraft\:flat
-          generate-structures=false
-          spawn-monsters=false
-          spawn-animals=false
-          spawn-npcs=false
-          spawn-protection=0
-          max-tick-time=-1
-          server-port=25565
-          EOF
-          python3 - <<'PY'
-          import json, urllib.request
-          mc_ver = "1.21.4"
-          url = f"https://api.papermc.io/v2/projects/paper/versions/{mc_ver}/builds"
-          req = urllib.request.Request(url, headers={"User-Agent": "TraceSentinel-CI/1.0"})
-          with urllib.request.urlopen(req, timeout=30) as resp:
-              data = json.loads(resp.read().decode("utf-8"))
-          latest = data["builds"][-1]
-          build_num = latest["build"]
-          jar_name = latest["downloads"]["application"]["name"]
-          dl_url = f"https://api.papermc.io/v2/projects/paper/versions/{mc_ver}/builds/{build_num}/downloads/{jar_name}"
-          print(f"Downloading Paper {mc_ver} build {build_num}: {dl_url}")
-          req2 = urllib.request.Request(dl_url, headers={"User-Agent": "TraceSentinel-CI/1.0"})
-          with urllib.request.urlopen(req2, timeout=120) as r, open("run-server/paper.jar", "wb") as out:
-              out.write(r.read())
-          PY
-
-      - name: Launch Paper and verify clean TraceSentinel startup
-        run: |
-          python3 - <<'PY'
-          import subprocess, sys, time
-
-          proc = subprocess.Popen(
-              ["java", "-Xms512M", "-Xmx1024M", "-jar", "paper.jar", "--nogui"],
-              cwd="run-server",
-              stdin=subprocess.PIPE,
-              stdout=subprocess.PIPE,
-              stderr=subprocess.STDOUT,
-              text=True,
-              bufsize=1,
-          )
-
-          lines = []
-          done_seen = False
-          deadline = time.time() + 240
-
-          try:
-              while time.time() < deadline:
-                  line = proc.stdout.readline()
-                  if not line:
-                      if proc.poll() is not None:
-                          break
-                      time.sleep(0.1)
-                      continue
-                  sys.stdout.write(line)
-                  sys.stdout.flush()
-                  lines.append(line)
-                  if not done_seen and "Done (" in line and "For help, type" in line:
-                      done_seen = True
-                      proc.stdin.write("trace help\n")
-                      proc.stdin.write("antiraid status\n")
-                      proc.stdin.write("stop\n")
-                      proc.stdin.flush()
-              rc = proc.wait(timeout=60)
-          finally:
-              if proc.poll() is None:
-                  proc.kill()
-
-          log_text = "".join(lines)
-          if not done_seen:
-              raise SystemExit("ERROR: Paper server did not finish startup within timeout.")
-          if rc != 0:
-              raise SystemExit(f"ERROR: Paper server exited with non-zero code {rc}.")
-
-          enabled_markers = (
-              "Enabling TraceSentinel",
-              "Enabled TraceSentinel",
-              "[TraceSentinel]",
-          )
-          if not any(m in log_text for m in enabled_markers):
-              raise SystemExit("ERROR: TraceSentinel did not appear to load/enable in server log.")
-
-          forbidden = (
-              "Could not load 'plugins/TraceSentinel",
-              "Error occurred while enabling TraceSentinel",
-              "Error occurred while disabling TraceSentinel",
-              "Exception in thread \"TraceSentinel-",
-          )
-          for bad in forbidden:
-              if bad in log_text:
-                  raise SystemExit(f"ERROR: Found failure marker in server log: {bad}")
-
-          for ln in lines:
-              if ("ERROR]" in ln or "SEVERE]" in ln) and "TraceSentinel" in ln:
-                  raise SystemExit(f"ERROR: TraceSentinel logged an error line: {ln.strip()}")
-
-          print("SUCCESS: TraceSentinel started, responded to console commands, and shut down with 0 errors.")
-          PY
-
-      - name: Upload server log on failure
-        if: failure()
+          bash .github/scripts/net-retry.sh -- ./gradlew :bukkit:shadowJar --no-daemon
+      - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: paper-smoke-log
-          path: run-server/logs/latest.log
-          retention-days: 7
+          name: ingame-jars
+          path: |
+            bukkit/build/libs/TraceSentinel-*.jar
+            !bukkit/build/libs/TraceSentinel-*-thin.jar
+          if-no-files-found: error
+
+  server:
+    name: ${{ matrix.loader }} ${{ matrix.mc }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { loader: paper, mc: '1.20.4', java: '21' }
+          - { loader: paper, mc: '1.21.4', java: '21' }
+          - { loader: paper, mc: '1.21.11', java: '21' }
+          - { loader: paper, mc: 'latest', java: '25' }
+          - { loader: purpur, mc: '1.21.4', java: '21' }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK ${{ matrix.java }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ matrix.java }}
+      - name: Download plugin JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: ingame-jars
+          path: jars
+      - name: Start server and run /trace & /antiraid
+        run: |
+          jar=$(ls jars/TraceSentinel-*.jar | grep -v -- '-thin\.jar$' | head -1)
+          echo "Plugin: ${jar}"
+          bash .github/scripts/server-smoke.sh "${{ matrix.loader }}" "${{ matrix.mc }}" "${jar}"
+      - name: Upload server log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-log-${{ matrix.loader }}-${{ matrix.mc }}
+          path: ${{ runner.temp }}/server-*/*.log
           if-no-files-found: ignore

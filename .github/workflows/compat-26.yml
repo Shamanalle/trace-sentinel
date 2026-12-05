@@ -1,80 +1,146 @@
-name: Compat Paper 26.x
+name: Paper 26.x compatibility
+
+# Checks the TraceSentinel plugin jar on every 26.x Paper release:
+# 1. LinkCheck.java self-test passes;
+# 2. the jar built against gradle.properties' paper_api_version (1.20.4-R0.1-SNAPSHOT) links
+#    cleanly against every 26.x Paper API release (every class, method, field, override and
+#    abstract method resolves the same way, with reviewed safe differences in
+#    .github/scripts/linkcheck-allowed-bukkit.txt);
+# 3. and, for information, whether :bukkit sources also compile directly against that 26.x API.
+# The Minecraft versions come from Mojang's version list, the Paper API versions from PaperMC's maven.
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+    paths:
+      - 'bukkit/**'
+      - 'common/src/main/**'
+      - 'gradle.properties'
+      - '.github/scripts/LinkCheck.java'
+      - '.github/scripts/linkcheck-selftest.sh'
+      - '.github/scripts/linkcheck-allowed-bukkit.txt'
+      - '.github/scripts/compat-classpath.init.gradle'
+      - '.github/workflows/compat-26.yml'
+  # A new 26.x Paper release comes out between pull requests: check every week
   schedule:
-    - cron: '0 4 * * 1'
+    - cron: '17 6 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: compat-26-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  compat-26:
-    name: Paper ${{ matrix.track }} API Compile
+  versions:
+    name: List Paper 26.x releases
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - name: Minecraft 26.x releases and their Paper API
+        id: list
+        run: |
+          releases=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
+            | jq -r '.versions[] | select(.type == "release") | .id | select(test("^26\\."))' | sort -V)
+          meta=$(curl -fsSL https://repo.papermc.io/repository/maven-public/io/papermc/paper/paper-api/maven-metadata.xml)
+          entries=()
+          for mc in ${releases}; do
+            esc="${mc//./\\.}"
+            api=$(grep -oP "<version>\K${esc}-R0\.1-SNAPSHOT(?=</version>)" <<< "${meta}" | tail -1 || true)
+            if [ -z "${api}" ]; then
+              api=$(grep -oP "<version>\K${esc}\.build\.[0-9]+-[A-Za-z0-9]+(?=</version>)" <<< "${meta}" | sort -V | tail -1 || true)
+            fi
+            if [ -z "${api}" ]; then
+              echo "::warning::No Paper API for Minecraft ${mc}; skipped"
+              continue
+            fi
+            echo "Minecraft ${mc}: Paper API ${api}"
+            entries+=("$(jq -cn --arg mc "${mc}" --arg api "${api}" '{mc: $mc, api: $api}')")
+          done
+          if [ "${#entries[@]}" -eq 0 ]; then
+            echo "::error::No 26.x release with a Paper API found"
+            exit 1
+          fi
+          echo "matrix=$(printf '%s\n' "${entries[@]}" | jq -cs '{include: .}')" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Paper ${{ matrix.mc }}
+    needs: versions
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        track:
-          - '26.1'
-          - '26.2'
-          - '26.3'
+      matrix: ${{ fromJSON(needs.versions.outputs.matrix) }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      # JDK 21 runs Gradle and compiles the reference jar; JDK 25 runs LinkCheck and 26.x compile check.
+      - name: Set up JDK 21 and 25
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '21'
+          distribution: 'temurin'
+          java-version: |
+            25
+            21
 
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Resolve latest Paper ${{ matrix.track }} API snapshot
-        id: resolve
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: LinkCheck self-test
         run: |
-          python3 - <<'PY'
-          import os, urllib.request, xml.etree.ElementTree as ET
+          JAVA_HOME="${JAVA_HOME_25_X64}" PATH="${JAVA_HOME_25_X64}/bin:${PATH}" \
+            bash .github/scripts/linkcheck-selftest.sh
 
-          track = "${{ matrix.track }}"
-          meta_url = "https://repo.papermc.io/repository/maven-public/io/papermc/paper/paper-api/maven-metadata.xml"
-          req = urllib.request.Request(meta_url, headers={"User-Agent": "TraceSentinel-CI/1.0"})
-          with urllib.request.urlopen(req, timeout=30) as resp:
-              root = ET.fromstring(resp.read())
-
-          versions = [el.text.strip() for el in root.findall("./versioning/versions/version") if el.text]
-          exact = [v for v in versions if v.startswith(track + "-") or v.startswith(track + ".")]
-          any_26 = [v for v in versions if v.startswith("26.")]
-
-          if exact:
-              chosen = exact[-1]
-              mode = "exact"
-          elif any_26:
-              chosen = any_26[-1]
-              mode = "latest-26"
-          else:
-              chosen = versions[-1] if versions else "1.21.11-R0.1-SNAPSHOT"
-              mode = "latest-paper"
-
-          print(f"Track {track} resolved to {chosen} ({mode})")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"paper_api={chosen}\n")
-          PY
-
-      - name: Compile and test against ${{ steps.resolve.outputs.paper_api }}
+      - name: Build the reference jar and classpath
         run: |
-          chmod +x gradlew
-          ./gradlew clean :common:test :bukkit:compileJava :bukkit:shadowJar \
-            -Ppaper_api_version="${{ steps.resolve.outputs.paper_api }}" \
-            --no-daemon --stacktrace
+          bash .github/scripts/net-retry.sh -- ./gradlew -I .github/scripts/compat-classpath.init.gradle \
+            :bukkit:shadowJar :bukkit:writeCompatClasspath --no-daemon
+          version=$(grep '^plugin_version=' gradle.properties | cut -d= -f2)
+          cp "bukkit/build/libs/TraceSentinel-${version}.jar" "${RUNNER_TEMP}/plugin.jar"
+          cp bukkit/build/compat-classpath.txt "${RUNNER_TEMP}/reference-classpath.txt"
+
+      - name: Classpath of Paper ${{ matrix.mc }}
+        run: |
+          bash .github/scripts/net-retry.sh -- ./gradlew -I .github/scripts/compat-classpath.init.gradle \
+            :bukkit:writeCompatClasspath --no-daemon -PcompatPaperApi="${{ matrix.api }}"
+          cp bukkit/build/compat-classpath.txt "${RUNNER_TEMP}/target-classpath.txt"
+
+      # For information only: what ships is the Java 21 jar built against 1.20.4-R0.1-SNAPSHOT,
+      # and LinkCheck below verifies binary compatibility on Paper 26.x.
+      - name: Compile :bukkit against Paper ${{ matrix.mc }} (information)
+        id: compile
+        continue-on-error: true
+        run: |
+          ./gradlew :bukkit:compileJava --no-daemon \
+            -Ppaper_api_version="${{ matrix.api }}" \
+            -Pjava_version=25 \
+            -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64
+
+      - name: Check the reference jar links against Paper ${{ matrix.mc }}
+        id: link
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          "${JAVA_HOME_25_X64}/bin/java" .github/scripts/LinkCheck.java "${RUNNER_TEMP}/plugin.jar" \
+            "${RUNNER_TEMP}/reference-classpath.txt" "${RUNNER_TEMP}/target-classpath.txt" \
+            .github/scripts/linkcheck-allowed-bukkit.txt | tee "${RUNNER_TEMP}/link.txt"
+
+      - name: Result
+        env:
+          MC: ${{ matrix.mc }}
+          API: ${{ matrix.api }}
+          COMPILE: ${{ steps.compile.outcome }}
+          LINK: ${{ steps.link.outcome }}
+        run: |
+          {
+            echo "### Paper ${MC} (paper-api ${API})"
+            echo "- Sources compile against 26.x (information only): **${COMPILE}**"
+            echo "- Reference jar links: **${LINK}**"
+            echo
+            echo '```'
+            tail -200 "${RUNNER_TEMP}/link.txt" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "${LINK}" = "success" ]

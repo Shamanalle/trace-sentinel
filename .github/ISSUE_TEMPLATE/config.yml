@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "📖 README — installation, commands and configuration"
+    url: https://github.com/Shamanalle/trace-sentinel#readme
+    about: "Supported versions, commands, permissions, integrations and config reference"
+  - name: "📖 README — установка, команды и настройка"
+    url: https://github.com/Shamanalle/trace-sentinel/blob/main/README.ru.md
+    about: "Версии, команды, права, интеграции и описание конфигурации"
