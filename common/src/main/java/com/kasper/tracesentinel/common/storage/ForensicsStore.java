@@ -129,6 +129,14 @@ public final class ForensicsStore {
             String loginStartUuid,
             int[] activeHours,
             String fingerprintHash,
+            String rttIp,
+            int rttMinMs,
+            int rttMedMs,
+            int rttJitterMs,
+            int rttSamples,
+            String handshakeSeq,
+            String handshakeSeqHash,
+            String loginBotFlags,
             Map<String, AltCorrelationEngine.IpUsage> ips
     ) {
         public LoadedProfileRow {
@@ -150,7 +158,73 @@ public final class ForensicsStore {
             loginStartUuid = nz(loginStartUuid);
             activeHours = activeHours == null ? new int[24] : activeHours;
             fingerprintHash = nz(fingerprintHash);
+            rttIp = nz(rttIp);
+            handshakeSeq = nz(handshakeSeq);
+            handshakeSeqHash = nz(handshakeSeqHash);
+            loginBotFlags = nz(loginBotFlags);
             ips = ips == null ? Map.of() : ips;
+        }
+
+        /** Backward-compatible v1.0.0 44-argument constructor. */
+        public LoadedProfileRow(
+                UUID uuid,
+                String lastName,
+                List<String> names,
+                long firstSeen,
+                long lastSeen,
+                int joins,
+                long accountCreatedAt,
+                String lastIp,
+                String brand,
+                boolean brandSpoofed,
+                int proto,
+                String hostnameRaw,
+                String hostnameNorm,
+                Set<String> sessionMods,
+                Set<String> lifetimeMods,
+                String locale,
+                int viewDistance,
+                int skinParts,
+                String mainHand,
+                String particleVis,
+                String chatVis,
+                boolean chatColors,
+                boolean textFiltering,
+                boolean allowsListing,
+                int sensModePct,
+                double sensRaw,
+                double sensConf,
+                int sensSamples,
+                int[] sensHistory,
+                long firstPackDlMs,
+                String firstPackSha1,
+                String firstPackCachedTier,
+                long packAcceptMs,
+                long packDownloadMs,
+                long packApplyMs,
+                long lastPackMs,
+                long minPackMs,
+                boolean voiceInstalled,
+                boolean voiceConnected,
+                boolean voiceDisabled,
+                String loginStartUuid,
+                int[] activeHours,
+                String fingerprintHash,
+                Map<String, AltCorrelationEngine.IpUsage> ips
+        ) {
+            this(
+                    uuid, lastName, names, firstSeen, lastSeen, joins, accountCreatedAt,
+                    lastIp, brand, brandSpoofed, proto, hostnameRaw, hostnameNorm,
+                    sessionMods, lifetimeMods, locale, viewDistance, skinParts,
+                    mainHand, particleVis, chatVis, chatColors, textFiltering, allowsListing,
+                    sensModePct, sensRaw, sensConf, sensSamples, sensHistory,
+                    firstPackDlMs, firstPackSha1, firstPackCachedTier,
+                    packAcceptMs, packDownloadMs, packApplyMs, lastPackMs, minPackMs,
+                    voiceInstalled, voiceConnected, voiceDisabled, loginStartUuid,
+                    activeHours, fingerprintHash,
+                    "", -1, -1, -1, 0, "", "", "",
+                    ips
+            );
         }
     }
 
@@ -385,7 +459,15 @@ public final class ForensicsStore {
                         voice_disabled INTEGER NOT NULL DEFAULT 0,
                         login_start_uuid TEXT NOT NULL DEFAULT '',
                         active_hours_csv TEXT NOT NULL DEFAULT '',
-                        fingerprint_hash TEXT NOT NULL DEFAULT ''
+                        fingerprint_hash TEXT NOT NULL DEFAULT '',
+                        rtt_ip TEXT NOT NULL DEFAULT '',
+                        rtt_min_ms INTEGER NOT NULL DEFAULT -1,
+                        rtt_med_ms INTEGER NOT NULL DEFAULT -1,
+                        rtt_jitter_ms INTEGER NOT NULL DEFAULT -1,
+                        rtt_samples INTEGER NOT NULL DEFAULT 0,
+                        handshake_seq TEXT NOT NULL DEFAULT '',
+                        handshake_seq_hash TEXT NOT NULL DEFAULT '',
+                        login_bot_flags TEXT NOT NULL DEFAULT ''
                     )
                     """);
 
@@ -411,6 +493,8 @@ public final class ForensicsStore {
                         ip TEXT PRIMARY KEY,
                         country TEXT NOT NULL DEFAULT '',
                         city TEXT NOT NULL DEFAULT '',
+                        region TEXT NOT NULL DEFAULT '',
+                        rdns_city TEXT NOT NULL DEFAULT '',
                         asn TEXT NOT NULL DEFAULT '',
                         org TEXT NOT NULL DEFAULT '',
                         rdns TEXT NOT NULL DEFAULT '',
@@ -418,6 +502,12 @@ public final class ForensicsStore {
                         is_proxy INTEGER NOT NULL DEFAULT 0,
                         is_hosting INTEGER NOT NULL DEFAULT 0,
                         is_mobile INTEGER NOT NULL DEFAULT 0,
+                        lat REAL NOT NULL DEFAULT 0.0,
+                        lon REAL NOT NULL DEFAULT 0.0,
+                        tz_name TEXT NOT NULL DEFAULT '',
+                        utc_offset_sec INTEGER NOT NULL DEFAULT 99999,
+                        risk_score INTEGER NOT NULL DEFAULT -1,
+                        proxy_type TEXT NOT NULL DEFAULT '',
                         fetched_at INTEGER NOT NULL DEFAULT 0
                     )
                     """);
@@ -492,6 +582,49 @@ public final class ForensicsStore {
                         meta_val TEXT NOT NULL
                     )
                     """);
+        }
+        migrateSchemaColumnsIfNeeded(c);
+    }
+
+    /**
+     * Idempotent v1.0.0 -&gt; v1.1.0 schema auto-migration using {@code PRAGMA table_info}
+     * and {@code ALTER TABLE ... ADD COLUMN} without losing any existing records.
+     */
+    private void migrateSchemaColumnsIfNeeded(Connection c) throws SQLException {
+        ensureColumnExists(c, "profiles", "rtt_ip", "TEXT NOT NULL DEFAULT ''");
+        ensureColumnExists(c, "profiles", "rtt_min_ms", "INTEGER NOT NULL DEFAULT -1");
+        ensureColumnExists(c, "profiles", "rtt_med_ms", "INTEGER NOT NULL DEFAULT -1");
+        ensureColumnExists(c, "profiles", "rtt_jitter_ms", "INTEGER NOT NULL DEFAULT -1");
+        ensureColumnExists(c, "profiles", "rtt_samples", "INTEGER NOT NULL DEFAULT 0");
+        ensureColumnExists(c, "profiles", "handshake_seq", "TEXT NOT NULL DEFAULT ''");
+        ensureColumnExists(c, "profiles", "handshake_seq_hash", "TEXT NOT NULL DEFAULT ''");
+        ensureColumnExists(c, "profiles", "login_bot_flags", "TEXT NOT NULL DEFAULT ''");
+
+        ensureColumnExists(c, "ip_intel", "region", "TEXT NOT NULL DEFAULT ''");
+        ensureColumnExists(c, "ip_intel", "rdns_city", "TEXT NOT NULL DEFAULT ''");
+        ensureColumnExists(c, "ip_intel", "lat", "REAL NOT NULL DEFAULT 0.0");
+        ensureColumnExists(c, "ip_intel", "lon", "REAL NOT NULL DEFAULT 0.0");
+        ensureColumnExists(c, "ip_intel", "tz_name", "TEXT NOT NULL DEFAULT ''");
+        ensureColumnExists(c, "ip_intel", "utc_offset_sec", "INTEGER NOT NULL DEFAULT 99999");
+        ensureColumnExists(c, "ip_intel", "risk_score", "INTEGER NOT NULL DEFAULT -1");
+        ensureColumnExists(c, "ip_intel", "proxy_type", "TEXT NOT NULL DEFAULT ''");
+    }
+
+    private static void ensureColumnExists(Connection c, String table, String col, String definition) throws SQLException {
+        boolean found = false;
+        try (Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (rs.next()) {
+                if (col.equalsIgnoreCase(rs.getString("name"))) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found) {
+            try (Statement st = c.createStatement()) {
+                st.execute("ALTER TABLE " + table + " ADD COLUMN " + col + " " + definition);
+            }
         }
     }
 
@@ -568,6 +701,14 @@ public final class ForensicsStore {
                             rs.getString("login_start_uuid"),
                             AltCorrelationEngine.decodeActiveHours(rs.getString("active_hours_csv")),
                             rs.getString("fingerprint_hash"),
+                            nz(rs.getString("rtt_ip")),
+                            rs.getInt("rtt_min_ms"),
+                            rs.getInt("rtt_med_ms"),
+                            rs.getInt("rtt_jitter_ms"),
+                            rs.getInt("rtt_samples"),
+                            nz(rs.getString("handshake_seq")),
+                            nz(rs.getString("handshake_seq_hash")),
+                            nz(rs.getString("login_bot_flags")),
                             ipsByUuid.getOrDefault(u, Map.of())
                     );
                     profiles.put(u, row);
@@ -577,25 +718,53 @@ public final class ForensicsStore {
         }
 
         Map<String, IpIntelClassifier.IpIntelRecord> ipIntel = new HashMap<>();
+        List<Map.Entry<String, String>> rdnsBackfills = new ArrayList<>();
         try (Statement st = c.createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM ip_intel")) {
             while (rs.next()) {
                 String ip = rs.getString("ip");
-                String country = rs.getString("country");
-                String city = rs.getString("city");
-                String asn = rs.getString("asn");
-                String org = rs.getString("org");
-                String rdns = rs.getString("rdns");
+                String country = nz(rs.getString("country"));
+                String city = nz(rs.getString("city"));
+                String region = nz(rs.getString("region"));
+                String rdns = nz(rs.getString("rdns"));
+                String rdnsCity = nz(rs.getString("rdns_city"));
+                if (rdnsCity.isEmpty() && !rdns.isEmpty()) {
+                    rdnsCity = IpIntelClassifier.inferCityFromRdns(rdns);
+                    if (!rdnsCity.isEmpty()) {
+                        rdnsBackfills.add(Map.entry(ip, rdnsCity));
+                    }
+                }
+                String asn = nz(rs.getString("asn"));
+                String org = nz(rs.getString("org"));
                 boolean proxy = rs.getInt("is_proxy") != 0;
                 boolean hosting = rs.getInt("is_hosting") != 0;
                 boolean mobile = rs.getInt("is_mobile") != 0;
+                double lat = rs.getDouble("lat");
+                double lon = rs.getDouble("lon");
+                String tzName = nz(rs.getString("tz_name"));
+                int utcOffsetSec = rs.getInt("utc_offset_sec");
+                int riskScore = rs.getInt("risk_score");
+                String proxyType = nz(rs.getString("proxy_type"));
                 IpIntelClassifier.NetClass nc = IpIntelClassifier.NetClass.parse(rs.getString("net_class"));
                 if (nc == IpIntelClassifier.NetClass.UNKNOWN) {
-                    nc = IpIntelClassifier.classify(ip, asn, org, rdns, proxy, hosting, mobile);
+                    nc = IpIntelClassifier.classify(ip, asn, org, rdns, proxy, hosting, mobile, riskScore, proxyType);
                 }
                 ipIntel.put(ip, new IpIntelClassifier.IpIntelRecord(
-                        ip, country, city, asn, org, rdns, nc, proxy, hosting, mobile, rs.getLong("fetched_at")
+                        ip, country, city, region, rdnsCity, asn, org, rdns, nc,
+                        proxy, hosting, mobile, lat, lon, tzName, utcOffsetSec, riskScore, proxyType,
+                        rs.getLong("fetched_at")
                 ));
+            }
+        }
+        if (!rdnsBackfills.isEmpty()) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE ip_intel SET rdns_city = ? WHERE ip = ?")) {
+                for (Map.Entry<String, String> bf : rdnsBackfills) {
+                    ps.setString(1, bf.getValue());
+                    ps.setString(2, bf.getKey());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            } catch (SQLException ignored) {
             }
         }
 
@@ -959,8 +1128,10 @@ public final class ForensicsStore {
                     first_pack_dl_ms, first_pack_sha1, first_pack_cached_tier,
                     pack_accept_ms, pack_download_ms, pack_apply_ms, last_pack_ms, min_pack_ms,
                     voice_installed, voice_connected, voice_disabled, login_start_uuid,
-                    active_hours_csv, fingerprint_hash
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    active_hours_csv, fingerprint_hash,
+                    rtt_ip, rtt_min_ms, rtt_med_ms, rtt_jitter_ms, rtt_samples,
+                    handshake_seq, handshake_seq_hash, login_bot_flags
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(uuid) DO UPDATE SET
                     last_name=excluded.last_name,
                     names_csv=excluded.names_csv,
@@ -1003,7 +1174,15 @@ public final class ForensicsStore {
                     voice_disabled=excluded.voice_disabled,
                     login_start_uuid=excluded.login_start_uuid,
                     active_hours_csv=excluded.active_hours_csv,
-                    fingerprint_hash=excluded.fingerprint_hash
+                    fingerprint_hash=excluded.fingerprint_hash,
+                    rtt_ip=excluded.rtt_ip,
+                    rtt_min_ms=excluded.rtt_min_ms,
+                    rtt_med_ms=excluded.rtt_med_ms,
+                    rtt_jitter_ms=excluded.rtt_jitter_ms,
+                    rtt_samples=excluded.rtt_samples,
+                    handshake_seq=excluded.handshake_seq,
+                    handshake_seq_hash=excluded.handshake_seq_hash,
+                    login_bot_flags=excluded.login_bot_flags
                 """;
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             int i = 1;
@@ -1049,7 +1228,15 @@ public final class ForensicsStore {
             ps.setInt(i++, r.voiceDisabled() ? 1 : 0);
             ps.setString(i++, nz(r.loginStartUuid()));
             ps.setString(i++, AltCorrelationEngine.encodeActiveHours(r.activeHours()));
-            ps.setString(i, nz(r.fingerprintHash()));
+            ps.setString(i++, nz(r.fingerprintHash()));
+            ps.setString(i++, nz(r.rttIp()));
+            ps.setInt(i++, r.rttMinMs());
+            ps.setInt(i++, r.rttMedMs());
+            ps.setInt(i++, r.rttJitterMs());
+            ps.setInt(i++, r.rttSamples());
+            ps.setString(i++, nz(r.handshakeSeq()));
+            ps.setString(i++, nz(r.handshakeSeqHash()));
+            ps.setString(i, nz(r.loginBotFlags()));
             ps.executeUpdate();
         }
     }
@@ -1078,25 +1265,41 @@ public final class ForensicsStore {
 
     private void upsertIpIntelSync(Connection c, IpIntelClassifier.IpIntelRecord r) throws SQLException {
         String sql = """
-                INSERT INTO ip_intel(ip, country, city, asn, org, rdns, net_class, is_proxy, is_hosting, is_mobile, fetched_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO ip_intel(
+                    ip, country, city, region, rdns_city, asn, org, rdns, net_class,
+                    is_proxy, is_hosting, is_mobile, lat, lon, tz_name, utc_offset_sec,
+                    risk_score, proxy_type, fetched_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(ip) DO UPDATE SET
-                    country=excluded.country, city=excluded.city, asn=excluded.asn, org=excluded.org,
+                    country=excluded.country, city=excluded.city, region=excluded.region,
+                    rdns_city=excluded.rdns_city, asn=excluded.asn, org=excluded.org,
                     rdns=excluded.rdns, net_class=excluded.net_class, is_proxy=excluded.is_proxy,
-                    is_hosting=excluded.is_hosting, is_mobile=excluded.is_mobile, fetched_at=excluded.fetched_at
+                    is_hosting=excluded.is_hosting, is_mobile=excluded.is_mobile,
+                    lat=excluded.lat, lon=excluded.lon, tz_name=excluded.tz_name,
+                    utc_offset_sec=excluded.utc_offset_sec, risk_score=excluded.risk_score,
+                    proxy_type=excluded.proxy_type, fetched_at=excluded.fetched_at
                 """;
         try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, r.ip());
-            ps.setString(2, nz(r.country()));
-            ps.setString(3, nz(r.city()));
-            ps.setString(4, nz(r.asn()));
-            ps.setString(5, nz(r.org()));
-            ps.setString(6, nz(r.rdns()));
-            ps.setString(7, r.netClass().name());
-            ps.setInt(8, r.proxy() ? 1 : 0);
-            ps.setInt(9, r.hosting() ? 1 : 0);
-            ps.setInt(10, r.mobile() ? 1 : 0);
-            ps.setLong(11, r.fetchedAt());
+            int i = 1;
+            ps.setString(i++, r.ip());
+            ps.setString(i++, nz(r.country()));
+            ps.setString(i++, nz(r.city()));
+            ps.setString(i++, nz(r.region()));
+            ps.setString(i++, nz(r.rdnsCity()));
+            ps.setString(i++, nz(r.asn()));
+            ps.setString(i++, nz(r.org()));
+            ps.setString(i++, nz(r.rdns()));
+            ps.setString(i++, r.netClass().name());
+            ps.setInt(i++, r.proxy() ? 1 : 0);
+            ps.setInt(i++, r.hosting() ? 1 : 0);
+            ps.setInt(i++, r.mobile() ? 1 : 0);
+            ps.setDouble(i++, r.lat());
+            ps.setDouble(i++, r.lon());
+            ps.setString(i++, nz(r.timezone()));
+            ps.setInt(i++, r.utcOffsetSec());
+            ps.setInt(i++, r.riskScore());
+            ps.setString(i++, nz(r.proxyType()));
+            ps.setLong(i, r.fetchedAt());
             ps.executeUpdate();
         }
     }

@@ -12,6 +12,13 @@ public interface PacketCaptureHandler {
 
     void onLoginStart(Object channel, String username, UUID clientUuid);
 
+    /**
+     * Records a client packet step observed during the {@code CONFIGURATION} phase
+     * ({@code CI}, {@code BR}, {@code RG}, {@code PL}, {@code KP}, {@code CE}).
+     */
+    default void onConfigurationStep(Object channel, UUID userUuid, String stepCode) {
+    }
+
     void onClientPluginMessage(Object channel, UUID userUuid, String pluginChannel, byte[] data);
 
     void onPlayerRotation(UUID userUuid, float pitch);

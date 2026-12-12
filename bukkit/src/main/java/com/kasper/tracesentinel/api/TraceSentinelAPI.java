@@ -106,4 +106,62 @@ public interface TraceSentinelAPI {
      * Returns the total number of forensic profiles currently loaded.
      */
     int getProfileCount();
+
+    /**
+     * Evaluates the physical GeoIP-vs-RTT consistency verdict for the player's latest IP,
+     * or {@link IpIntelClassifier.GeoRttVerdict#UNKNOWN} if insufficient RTT or coordinate data exists.
+     *
+     * @since 1.1.0
+     */
+    default IpIntelClassifier.GeoRttVerdict getGeoRttVerdict(UUID uuid) {
+        return IpIntelClassifier.GeoRttVerdict.UNKNOWN;
+    }
+
+    /**
+     * Estimates the player's probable UTC timezone offset from their 24-hour active-play histogram,
+     * or {@link AltCorrelationEngine.TimezoneEstimate#UNKNOWN} if insufficient activity is recorded.
+     *
+     * @since 1.1.0
+     */
+    default AltCorrelationEngine.TimezoneEstimate getEstimatedTimezone(UUID uuid) {
+        return AltCorrelationEngine.TimezoneEstimate.UNKNOWN;
+    }
+
+    /**
+     * Returns the short SHA-256 hash of the player's {@code CONFIGURATION}-phase login packet sequence.
+     *
+     * @since 1.1.0
+     */
+    default Optional<String> getHandshakeHash(UUID uuid) {
+        return Optional.empty();
+    }
+
+    /**
+     * Returns protocol/resource-pack anomaly flags observed for the player
+     * (e.g. {@code NO_BRAND}, {@code NO_KNOWN_PACKS}, {@code BRAND_SPOOF}, {@code PACK_FAKE_APPLY}, {@code PACK_FAST_APPLY}).
+     *
+     * @since 1.1.0
+     */
+    default Set<String> getLoginAnomalyFlags(UUID uuid) {
+        return Set.of();
+    }
+
+    /**
+     * Returns the number of unique fresh accounts seen from the given IP's {@code /20} subnet
+     * inside the active surge window.
+     *
+     * @since 1.1.0
+     */
+    default int getSubnet20SurgeCount(String ip) {
+        return 0;
+    }
+
+    /**
+     * Returns the number of unique fresh accounts seen from the given ASN inside the active surge window.
+     *
+     * @since 1.1.0
+     */
+    default int getAsnSurgeCount(String asn) {
+        return 0;
+    }
 }

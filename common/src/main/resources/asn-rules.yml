@@ -30,8 +30,19 @@ hosting-vpn-asns:
   - AS36352   # ColoCrossing
   - AS199524  # G-Core Labs
   - AS8560    # IONOS / 1&1
+  - AS214320  # GHOSTNET / EU VPS
+  - AS197540  # netcup GmbH
+  - AS47583   # Hostinger
+  - AS209366  # Hostkey / VPS
+  - AS57043   # Hostkey BV
+  - AS51396   # Pfcloud / hosting
+  - AS62240   # Clouvider
+  - AS43350   # NForce Entertainment
+  - AS209605  # UCloud / VPS
+  - AS49870   # Alsycon / hosting
+  - AS207713  # Global Internet Solutions / VPS
 
-  # Major VPN & Proxy Transit Networks
+  # Major VPN, Proxy Transit & Tor Exit Networks
   - AS13335   # Cloudflare / WARP
   - AS209242  # Cloudflare London / WARP
   - AS39351   # 31173 Services / Mullvad
@@ -42,19 +53,29 @@ hosting-vpn-asns:
   - AS62371   # ProtonVPN / Proton AG
   - AS209103  # Proton AG
   - AS147049  # Packethub / NordVPN
-  - AS136787  # Tefincom / NordVPN
+  - AS136787  # Tefincom / Packethub / NordVPN / Surfshark
   - AS44477   # Stark Industries Solutions
   - AS202425  # IP Volume
+  - AS60729   # Artikel10 / Tor Exit
+  - AS205100  # F3 Netze / Tor Exit
+  - AS211252  # Delis / VPN hosting
+  - AS216071  # Servers / VPN hosting
+  - AS42831   # UKServers / proxy
+  - AS206092  # SecurityMetrics / proxy
+  - AS210558  # 1337 Services / VPN
 
   # CIS Cloud & VPS Providers
   - AS49505   # Selectel
   - AS210644  # Aeza
   - AS200350  # Yandex Cloud
   - AS208091  # PQ Hosting
-  - AS200019  # PQ Hosting
+  - AS200019  # PQ Hosting / Alexhost
   - AS197695  # Reg.ru
   - AS9123    # Timeweb
+  - AS35048   # Timeweb Cloud
   - AS204957  # VDSina / FirstByte
+  - AS212083  # VDSina / hosting
+  - AS202306  # Hostvds / VPS
 
 hosting-keywords:
   - novoserve
@@ -88,6 +109,12 @@ hosting-keywords:
   - tailscale
   - amnezia
   - wireguard
+  - packethub
+  - clouvider
+  - netcup
+  - hostinger
+  - hostkey
+  - worldstream
   - vps
   - vds
   - hosting
@@ -103,8 +130,20 @@ hosting-keywords:
   - windscribe
   - tor-exit
   - tor exit
+  - exit-node
+  - exitnode
   - proxy
   - vpn
+  - vless
+  - xray
+  - shadowsocks
+  - socks5
+  - brightdata
+  - oxylabs
+  - smartproxy
+  - iproyal
+  - soax
+  - luminati
 
 mobile-cgnat-asns:
   # North America

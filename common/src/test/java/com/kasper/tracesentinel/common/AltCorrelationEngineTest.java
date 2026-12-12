@@ -9,6 +9,7 @@ import com.kasper.tracesentinel.common.correlation.AltCorrelationEngine.IpUsage;
 import com.kasper.tracesentinel.common.correlation.AltCorrelationEngine.PairTemporalStats;
 import com.kasper.tracesentinel.common.correlation.AltCorrelationEngine.ProfileView;
 import com.kasper.tracesentinel.common.correlation.AltCorrelationEngine.StaffRelation;
+import com.kasper.tracesentinel.common.correlation.AltCorrelationEngine.TimezoneEstimate;
 import com.kasper.tracesentinel.common.ip.IpIntelClassifier.IpIntelRecord;
 import com.kasper.tracesentinel.common.ip.IpIntelClassifier.NetClass;
 import java.util.ArrayList;
@@ -71,6 +72,14 @@ class AltCorrelationEngineTest {
         private boolean activeBan = false;
         private String activeBanReason = "";
         private boolean watched = false;
+        private long packApplyMs = -1L;
+        private int rttMinMs = -1;
+        private int rttMedMs = -1;
+        private int rttJitterMs = -1;
+        private int rttSamples = 0;
+        private String handshakeSeq = "";
+        private String handshakeSeqHash = "";
+        private String loginBotFlags = "";
 
         ProfileBuilder(UUID uuid, String name) {
             this.uuid = uuid;
@@ -222,6 +231,26 @@ class AltCorrelationEngineTest {
             return this;
         }
 
+        ProfileBuilder packApplyMs(long ms) {
+            this.packApplyMs = ms;
+            return this;
+        }
+
+        ProfileBuilder rtt(int minMs, int medMs, int jitterMs, int samples) {
+            this.rttMinMs = minMs;
+            this.rttMedMs = medMs;
+            this.rttJitterMs = jitterMs;
+            this.rttSamples = samples;
+            return this;
+        }
+
+        ProfileBuilder handshake(String seq, String hash, String flags) {
+            this.handshakeSeq = seq;
+            this.handshakeSeqHash = hash;
+            this.loginBotFlags = flags;
+            return this;
+        }
+
         ProfileView build() {
             return new ProfileView(
                     uuid, lastName, names, firstSeen, lastSeen, joins, accountCreatedAt,
@@ -233,7 +262,9 @@ class AltCorrelationEngineTest {
                     firstPackDlMs, firstPackCachedTier, lastPackLoadMs,
                     voiceInstalled, voiceConnected, voiceDisabled, loginStartUuid,
                     activeHours, linkedTelegram, linkedDiscordId, linkedEmail,
-                    activeBan, activeBanReason, watched
+                    activeBan, activeBanReason, watched,
+                    packApplyMs, rttMinMs, rttMedMs, rttJitterMs, rttSamples,
+                    handshakeSeq, handshakeSeqHash, loginBotFlags
             );
         }
     }
@@ -683,5 +714,201 @@ class AltCorrelationEngineTest {
         );
         assertFalse(ranked.isEmpty());
         assertEquals(p2.uuid(), ranked.get(0).otherUuid());
+    }
+
+    private static int[] syntheticHoursForUtcOffset(int utcOffsetHours) {
+        // Peak evening play 17-22 local, quiet sleep 02-07 local
+        int[] localPattern = {
+                2, 1, 0, 0, 0, 0, 0, 0,
+                1, 2, 4, 6, 7, 8, 9, 10,
+                12, 15, 18, 20, 20, 18, 14, 8
+        };
+        int[] utcHours = new int[24];
+        for (int utc = 0; utc < 24; utc++) {
+            int local = Math.floorMod(utc + utcOffsetHours, 24);
+            utcHours[utc] = localPattern[local];
+        }
+        return utcHours;
+    }
+
+    @Test
+    void timezoneEstimationAndAdaptiveCorpusIdfAcrossUsAndCisRegions() {
+        // Circular hour distance wraps cleanly across UTC-11 / UTC+12
+        assertEquals(0, AltCorrelationEngine.circularHourDiff(3, 3));
+        assertEquals(1, AltCorrelationEngine.circularHourDiff(-11, 12));
+        assertEquals(8, AltCorrelationEngine.circularHourDiff(-5, 3));
+        assertEquals(10, AltCorrelationEngine.circularHourDiff(-5, 9));
+
+        // Insufficient slots (< 24) -> UNKNOWN
+        int[] sparse = new int[24];
+        sparse[18] = 5;
+        sparse[19] = 5;
+        assertFalse(AltCorrelationEngine.estimateTimezone(sparse).isAvailable());
+
+        // Accurate UTC offset recovery across US East (-5), Moscow (+3), and Tokyo (+9)
+        int[] hoursUsEast = syntheticHoursForUtcOffset(-5);
+        int[] hoursMoscow = syntheticHoursForUtcOffset(3);
+        int[] hoursTokyo = syntheticHoursForUtcOffset(9);
+
+        TimezoneEstimate estUs = AltCorrelationEngine.estimateTimezone(hoursUsEast);
+        TimezoneEstimate estMsk = AltCorrelationEngine.estimateTimezone(hoursMoscow);
+        TimezoneEstimate estTyo = AltCorrelationEngine.estimateTimezone(hoursTokyo);
+
+        assertTrue(estUs.isConfident(), "US East timezone estimate must be confident: " + estUs);
+        assertTrue(estMsk.isConfident(), "Moscow timezone estimate must be confident: " + estMsk);
+        assertTrue(estTyo.isConfident(), "Tokyo timezone estimate must be confident: " + estTyo);
+        assertTrue(AltCorrelationEngine.circularHourDiff(estUs.utcOffsetHours(), -5) <= 1, "Expected ~UTC-5, got " + estUs);
+        assertTrue(AltCorrelationEngine.circularHourDiff(estMsk.utcOffsetHours(), 3) <= 1, "Expected ~UTC+3, got " + estMsk);
+        assertTrue(AltCorrelationEngine.circularHourDiff(estTyo.utcOffsetHours(), 9) <= 1, "Expected ~UTC+9, got " + estTyo);
+
+        // 1. US-East server corpus: UTC-5 is dominant (scores 0), UTC+9 is rare (scores TIMEZONE_RARE_MATCH)
+        List<ProfileView> usCorpusList = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            usCorpusList.add(new ProfileBuilder(UUID.randomUUID(), "UsPlayer" + i)
+                    .ip("198.51." + (10 + i) + ".1", BASE_TS, BASE_TS + 1000, 3)
+                    .activeHours(hoursUsEast)
+                    .build());
+        }
+        ProfileView usA = new ProfileBuilder(UUID.randomUUID(), "DomUsA")
+                .ip("198.51.200.1", BASE_TS, BASE_TS + 1000, 3).activeHours(hoursUsEast).build();
+        ProfileView usB = new ProfileBuilder(UUID.randomUUID(), "DomUsB")
+                .ip("198.51.200.2", BASE_TS, BASE_TS + 1000, 3).activeHours(hoursUsEast).build();
+        ProfileView jpA = new ProfileBuilder(UUID.randomUUID(), "RareJpA")
+                .ip("203.0.113.10", BASE_TS, BASE_TS + 1000, 3).activeHours(hoursTokyo).build();
+        ProfileView jpB = new ProfileBuilder(UUID.randomUUID(), "RareJpB")
+                .ip("203.0.113.11", BASE_TS, BASE_TS + 1000, 3).activeHours(hoursTokyo).build();
+        usCorpusList.addAll(List.of(usA, usB, jpA, jpB));
+
+        CorpusStats usCorpus = CorpusStats.build(usCorpusList, Map.of());
+        assertTrue(usCorpus.isDominantTimezone(estUs.utcOffsetHours()));
+        assertFalse(usCorpus.isDominantTimezone(estTyo.utcOffsetHours()));
+
+        CorrelationResult usPair = AltCorrelationEngine.compare(usA, usB, usCorpus, PairTemporalStats.EMPTY, StaffRelation.NONE);
+        CorrelationResult jpPair = AltCorrelationEngine.compare(jpA, jpB, usCorpus, PairTemporalStats.EMPTY, StaffRelation.NONE);
+        assertTrue(usPair.pros().stream().noneMatch(e -> e.code().equals("TIMEZONE_RARE_MATCH")),
+                "Dominant US-East timezone must score 0 on a US-East server");
+        assertTrue(jpPair.pros().stream().anyMatch(e -> e.code().equals("TIMEZONE_RARE_MATCH")),
+                "Rare Tokyo timezone must earn adaptive IDF bonus on a US-East server");
+
+        // 2. CIS server corpus: UTC+3 is dominant (scores 0), UTC-5 is rare (scores TIMEZONE_RARE_MATCH)
+        List<ProfileView> cisCorpusList = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            cisCorpusList.add(new ProfileBuilder(UUID.randomUUID(), "CisPlayer" + i)
+                    .ip("198.51." + (40 + i) + ".1", BASE_TS, BASE_TS + 1000, 3)
+                    .activeHours(hoursMoscow)
+                    .build());
+        }
+        ProfileView ruA = new ProfileBuilder(UUID.randomUUID(), "DomRuA")
+                .ip("198.51.210.1", BASE_TS, BASE_TS + 1000, 3).activeHours(hoursMoscow).build();
+        ProfileView ruB = new ProfileBuilder(UUID.randomUUID(), "DomRuB")
+                .ip("198.51.210.2", BASE_TS, BASE_TS + 1000, 3).activeHours(hoursMoscow).build();
+        cisCorpusList.addAll(List.of(ruA, ruB, usA, usB));
+
+        CorpusStats cisCorpus = CorpusStats.build(cisCorpusList, Map.of());
+        assertTrue(cisCorpus.isDominantTimezone(estMsk.utcOffsetHours()));
+        assertFalse(cisCorpus.isDominantTimezone(estUs.utcOffsetHours()));
+
+        CorrelationResult ruPairOnCis = AltCorrelationEngine.compare(ruA, ruB, cisCorpus, PairTemporalStats.EMPTY, StaffRelation.NONE);
+        CorrelationResult usPairOnCis = AltCorrelationEngine.compare(usA, usB, cisCorpus, PairTemporalStats.EMPTY, StaffRelation.NONE);
+        assertTrue(ruPairOnCis.pros().stream().noneMatch(e -> e.code().equals("TIMEZONE_RARE_MATCH")),
+                "Dominant UTC+3 timezone must score 0 on a CIS server");
+        assertTrue(usPairOnCis.pros().stream().anyMatch(e -> e.code().equals("TIMEZONE_RARE_MATCH")),
+                "Rare UTC-5 timezone must earn adaptive IDF bonus on a CIS server");
+
+        // 3. Divergent timezones (UTC-5 vs UTC+3, diff = 8h >= 5h) apply TIMEZONE_DIFF (-5)
+        CorrelationResult tzConflict = AltCorrelationEngine.compare(usA, ruA, cisCorpus, PairTemporalStats.EMPTY, StaffRelation.NONE);
+        assertTrue(tzConflict.contras().stream().anyMatch(e -> e.code().equals("TIMEZONE_DIFF") && e.points() == -5),
+                "Expected TIMEZONE_DIFF (-5) between UTC-5 and UTC+3, contras: " + tzConflict.contras());
+    }
+
+    @Test
+    void residentialProxyDampingAndV110HandshakeRttPackApplyAndRdnsGeoSignals() {
+        // 1. RESIDENTIAL_PROXY shared IP damping: <= 10 base (no <24h boost), decays to 4 with 16 accounts
+        assertEquals(10, sharedIpOnlyScore("198.51.100.80", NetClass.RESIDENTIAL_PROXY, 2, BASE_TS, BASE_TS + 60_000L));
+        assertEquals(4, sharedIpOnlyScore("198.51.100.81", NetClass.RESIDENTIAL_PROXY, 16, BASE_TS, BASE_TS + 60_000L));
+
+        // RESIDENTIAL_PROXY disables residential geo contradiction
+        String ipResProxy = "198.51.100.82";
+        String ipCleanDe = "203.0.113.82";
+        Map<String, IpIntelRecord> proxyGeoMap = Map.of(
+                ipResProxy, intel(ipResProxy, "US", "Miami", "AS7922", "Comcast", NetClass.RESIDENTIAL_PROXY),
+                ipCleanDe, intel(ipCleanDe, "DE", "Berlin", "AS3320", "Deutsche Telekom", NetClass.RESIDENTIAL_DYNAMIC)
+        );
+        ProfileView rpA = new ProfileBuilder(UUID.randomUUID(), "ResProxyUser").ip(ipResProxy, BASE_TS, BASE_TS, 1).build();
+        ProfileView rpB = new ProfileBuilder(UUID.randomUUID(), "CleanDeUser").ip(ipCleanDe, BASE_TS, BASE_TS, 1).build();
+        CorpusStats rpCorpus = CorpusStats.build(List.of(rpA, rpB), proxyGeoMap);
+        CorrelationResult rpRes = AltCorrelationEngine.compare(rpA, rpB, rpCorpus, PairTemporalStats.EMPTY, StaffRelation.NONE);
+        assertTrue(rpRes.contras().stream().noneMatch(e -> e.code().startsWith("GEO_")),
+                "Geo contradiction must be disabled when either side uses RESIDENTIAL_PROXY");
+
+        // 2. Handshake sequence IDF, RTT similarity/divergence, packApplyMs similarity/divergence, and rDNS effectiveCity
+        String ipEkb1 = "95.165.44.10";
+        String ipEkb2 = "95.165.99.20"; // Different /20, same ISP, noisy GeoIP says Moscow/Kazan but rDNS proves both are Yekaterinburg!
+        IpIntelRecord ekbIntel1 = new IpIntelRecord(
+                ipEkb1, "RU", "Moscow", "", "Yekaterinburg",
+                "AS12389", "PJSC Rostelecom", "95-165-44-10-ekb01.broadband.rostelecom.ru",
+                NetClass.RESIDENTIAL_DYNAMIC, false, false, false,
+                56.8389, 60.6057, "Asia/Yekaterinburg", 18000, 0, "", BASE_TS
+        );
+        IpIntelRecord ekbIntel2 = new IpIntelRecord(
+                ipEkb2, "RU", "Kazan", "", "Yekaterinburg",
+                "AS12389", "PJSC Rostelecom", "95-165-99-20-ekb04.broadband.rostelecom.ru",
+                NetClass.RESIDENTIAL_DYNAMIC, false, false, false,
+                56.8389, 60.6057, "Asia/Yekaterinburg", 18000, 0, "", BASE_TS
+        );
+
+        List<ProfileView> v110CorpusList = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            v110CorpusList.add(new ProfileBuilder(UUID.randomUUID(), "Stock" + i)
+                    .proto(767)
+                    .handshake("CI>BR>KP>CE", "stock001", "")
+                    .build());
+        }
+        ProfileView hA = new ProfileBuilder(UUID.randomUUID(), "RareClientA")
+                .ip(ipEkb1, BASE_TS, BASE_TS + 1000, 3)
+                .proto(767)
+                .mods(Set.of("litematica", "tweakeroo", "minihud"))
+                .handshake("BR>CI>RG>KP>CE", "a1b2c3d4", "")
+                .rtt(38, 41, 2, 10)
+                .packApplyMs(420L)
+                .build();
+        ProfileView hB = new ProfileBuilder(UUID.randomUUID(), "RareClientB")
+                .ip(ipEkb2, BASE_TS, BASE_TS + 1000, 3)
+                .proto(767)
+                .mods(Set.of("litematica", "tweakeroo", "minihud"))
+                .handshake("BR>CI>RG>KP>CE", "a1b2c3d4", "")
+                .rtt(40, 42, 3, 10)
+                .packApplyMs(445L)
+                .build();
+        ProfileView hDiv = new ProfileBuilder(UUID.randomUUID(), "DivergentC")
+                .ip(ipCleanDe, BASE_TS, BASE_TS + 1000, 3)
+                .proto(767)
+                .handshake("CI>BR>KP>CE", "stock001", "")
+                .rtt(125, 130, 4, 10)
+                .packApplyMs(2500L)
+                .build();
+        v110CorpusList.addAll(List.of(hA, hB, hDiv));
+
+        Map<String, IpIntelRecord> v110IntelMap = Map.of(
+                ipEkb1, ekbIntel1,
+                ipEkb2, ekbIntel2,
+                ipCleanDe, intel(ipCleanDe, "DE", "Berlin", "AS3320", "Deutsche Telekom", NetClass.RESIDENTIAL_DYNAMIC)
+        );
+        CorpusStats v110Corpus = CorpusStats.build(v110CorpusList, v110IntelMap);
+
+        CorrelationResult matched = AltCorrelationEngine.compare(hA, hB, v110Corpus, PairTemporalStats.EMPTY, StaffRelation.NONE);
+        assertTrue(matched.pros().stream().anyMatch(e -> e.code().equals("GEO_SAME_CITY_ISP")),
+                "rDNS effectiveCity must resolve both to Yekaterinburg + AS12389, pros=" + matched.pros());
+        assertTrue(matched.pros().stream().anyMatch(e -> e.code().equals("HANDSHAKE_SEQ_MATCH")),
+                "Rare handshake sequence must award HANDSHAKE_SEQ_MATCH, pros=" + matched.pros());
+        assertTrue(matched.pros().stream().anyMatch(e -> e.code().equals("RTT_SIMILAR") && e.points() == 3),
+                "Similar baseline RTT must award RTT_SIMILAR (+3), pros=" + matched.pros());
+        assertTrue(matched.pros().stream().anyMatch(e -> e.code().equals("PACK_APPLY_SIMILAR") && e.points() == 3),
+                "Similar packApplyMs must award PACK_APPLY_SIMILAR (+3), pros=" + matched.pros());
+
+        CorrelationResult divergent = AltCorrelationEngine.compare(hA, hDiv, v110Corpus, PairTemporalStats.EMPTY, StaffRelation.NONE);
+        assertTrue(divergent.contras().stream().anyMatch(e -> e.code().equals("HANDSHAKE_SEQ_DIFF") && e.points() == -3));
+        assertTrue(divergent.contras().stream().anyMatch(e -> e.code().equals("RTT_DIVERGENT") && e.points() == -4));
+        assertTrue(divergent.contras().stream().anyMatch(e -> e.code().equals("PACK_APPLY_DIFF") && e.points() == -3));
     }
 }

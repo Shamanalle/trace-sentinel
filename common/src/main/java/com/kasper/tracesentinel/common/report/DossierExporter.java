@@ -72,7 +72,8 @@ public final class DossierExporter {
             List<AltCorrelationEngine.CorrelationResult> matches,
             AltCorrelationEngine.ClusterInfo cluster,
             List<ForensicsStore.SessionRecord> recentSessions,
-            List<String> notes
+            List<String> notes,
+            IpIntelClassifier.GeoRttVerdict geoRttVerdict
     ) {
         public DossierData {
             Objects.requireNonNull(profile, "profile");
@@ -82,6 +83,25 @@ public final class DossierExporter {
             matches = matches == null ? List.of() : List.copyOf(matches);
             recentSessions = recentSessions == null ? List.of() : List.copyOf(recentSessions);
             notes = notes == null ? List.of() : List.copyOf(notes);
+            geoRttVerdict = geoRttVerdict == null ? IpIntelClassifier.GeoRttVerdict.UNKNOWN : geoRttVerdict;
+        }
+
+        /** Backward-compatible v1.0.0 9-argument constructor. */
+        public DossierData(
+                long generatedAtMs,
+                String serverName,
+                AltCorrelationEngine.ProfileView profile,
+                IpIntelClassifier.IpIntelRecord lastIpIntel,
+                Map<String, IpIntelClassifier.IpIntelRecord> ipIntelMap,
+                List<AltCorrelationEngine.CorrelationResult> matches,
+                AltCorrelationEngine.ClusterInfo cluster,
+                List<ForensicsStore.SessionRecord> recentSessions,
+                List<String> notes
+        ) {
+            this(
+                    generatedAtMs, serverName, profile, lastIpIntel, ipIntelMap,
+                    matches, cluster, recentSessions, notes, IpIntelClassifier.GeoRttVerdict.UNKNOWN
+            );
         }
     }
 
@@ -93,7 +113,7 @@ public final class DossierExporter {
         AltCorrelationEngine.ProfileView p = data.profile();
 
         JsonObject root = new JsonObject();
-        root.addProperty("schemaVersion", "1.0");
+        root.addProperty("schemaVersion", "1.1");
         root.addProperty("generator", "TraceSentinel");
         root.addProperty("server", data.serverName());
         root.addProperty("generatedAt", Instant.ofEpochMilli(data.generatedAtMs()).toString());
@@ -137,8 +157,49 @@ public final class DossierExporter {
         JsonObject pack = new JsonObject();
         pack.addProperty("firstDownloadMs", p.firstPackDlMs());
         pack.addProperty("cachedTier", p.firstPackCachedTier());
+        pack.addProperty("applyMs", p.packApplyMs());
         pack.addProperty("lastLoadMs", p.lastPackLoadMs());
         profObj.add("resourcePack", pack);
+
+        JsonObject handshake = new JsonObject();
+        handshake.addProperty("sequence", p.handshakeSeq());
+        handshake.addProperty("hash", p.handshakeSeqHash());
+        handshake.add("anomalyFlags", toFlagArray(p.loginBotFlags()));
+        profObj.add("handshake", handshake);
+
+        IpIntelClassifier.GeoRttVerdict rttVerdict = data.geoRttVerdict();
+        JsonObject rtt = new JsonObject();
+        rtt.addProperty("minMs", p.rttMinMs());
+        rtt.addProperty("medianMs", p.rttMedMs());
+        rtt.addProperty("jitterMs", p.rttJitterMs());
+        rtt.addProperty("samples", p.rttSamples());
+        rtt.addProperty("geoRttStatus", rttVerdict.status().name());
+        rtt.addProperty("geoRttDistanceKm", rttVerdict.distanceKm());
+        rtt.addProperty("geoRttExpectedMinMs", rttVerdict.expectedMinMs());
+        rtt.addProperty("geoRttExpectedMaxDirectMs", rttVerdict.expectedMaxDirectMs());
+        rtt.addProperty("geoRttDetail", rttVerdict.detail());
+        profObj.add("rtt", rtt);
+
+        AltCorrelationEngine.TimezoneEstimate tzEst = AltCorrelationEngine.estimateTimezone(p.activeHours());
+        JsonObject tzObj = new JsonObject();
+        tzObj.addProperty("available", tzEst.isAvailable());
+        tzObj.addProperty("confident", tzEst.isConfident());
+        tzObj.addProperty("utcOffsetHours", tzEst.isAvailable() ? tzEst.utcOffsetHours() : IpIntelClassifier.UNKNOWN_UTC_OFFSET);
+        tzObj.addProperty("utcOffsetLabel", IpIntelClassifier.formatUtcOffset(tzEst.utcOffsetHours()));
+        tzObj.addProperty("confidencePct", tzEst.confidencePct());
+        tzObj.addProperty("totalSlots", tzEst.totalSlots());
+        tzObj.addProperty("sleepStartUtc", tzEst.sleepStartUtc());
+        tzObj.addProperty("sleepEndUtc", tzEst.sleepEndUtc());
+        if (data.lastIpIntel() != null && data.lastIpIntel().hasUtcOffset()) {
+            int ipOffset = data.lastIpIntel().utcOffsetHours();
+            tzObj.addProperty("ipUtcOffsetHours", ipOffset);
+            if (tzEst.isAvailable()) {
+                int diff = AltCorrelationEngine.circularHourDiff(tzEst.utcOffsetHours(), ipOffset);
+                tzObj.addProperty("ipConflictHours", diff);
+                tzObj.addProperty("ipConflict", tzEst.isConfident() && diff >= 4);
+            }
+        }
+        profObj.add("timezoneEstimate", tzObj);
 
         JsonObject voice = new JsonObject();
         voice.addProperty("installed", p.voiceInstalled());
@@ -164,7 +225,10 @@ public final class DossierExporter {
             IpIntelClassifier.IpIntelRecord intel = resolveIntel(data, ip);
             if (intel != null) {
                 ipObj.addProperty("country", intel.country());
+                ipObj.addProperty("region", intel.region());
                 ipObj.addProperty("city", intel.city());
+                ipObj.addProperty("rdnsCity", intel.rdnsCity());
+                ipObj.addProperty("effectiveCity", intel.effectiveCity());
                 ipObj.addProperty("asn", intel.asn());
                 ipObj.addProperty("org", intel.org());
                 ipObj.addProperty("rdns", intel.rdns());
@@ -172,6 +236,12 @@ public final class DossierExporter {
                 ipObj.addProperty("proxy", intel.proxy());
                 ipObj.addProperty("hosting", intel.hosting());
                 ipObj.addProperty("mobile", intel.mobile());
+                ipObj.addProperty("lat", intel.lat());
+                ipObj.addProperty("lon", intel.lon());
+                ipObj.addProperty("timezone", intel.timezone());
+                ipObj.addProperty("utcOffsetSec", intel.utcOffsetSec());
+                ipObj.addProperty("riskScore", intel.riskScore());
+                ipObj.addProperty("proxyType", intel.proxyType());
             }
             ipsArr.add(ipObj);
         }
@@ -272,9 +342,54 @@ public final class DossierExporter {
         } else {
             sb.append("Insufficient samples\n");
         }
-        sb.append("- **Resource Pack First DL:** ")
-                .append(p.firstPackDlMs() >= 0 ? (p.firstPackDlMs() + " ms" + (p.firstPackCachedTier().isEmpty() ? "" : " [" + p.firstPackCachedTier() + "]")) : "—")
-                .append("\n");
+        sb.append("- **Resource Pack First DL / Apply:** ")
+                .append(p.firstPackDlMs() >= 0 ? (p.firstPackDlMs() + " ms" + (p.firstPackCachedTier().isEmpty() ? "" : " [" + p.firstPackCachedTier() + "]")) : "—");
+        if (p.packApplyMs() >= 0L) {
+            sb.append(" (apply ").append(p.packApplyMs()).append(" ms)");
+        }
+        sb.append("\n");
+        if (!p.handshakeSeqHash().isEmpty() || !p.handshakeSeq().isEmpty() || !p.loginBotFlags().isEmpty()) {
+            sb.append("- **Login Handshake Signature:** `")
+                    .append(escapeInline(p.handshakeSeqHash().isEmpty() ? "—" : p.handshakeSeqHash())).append("`");
+            if (!p.handshakeSeq().isEmpty()) {
+                sb.append(" (`").append(escapeInline(p.handshakeSeq())).append("`)");
+            }
+            if (!p.loginBotFlags().isEmpty()) {
+                sb.append(" · **Flags:** `").append(escapeInline(p.loginBotFlags())).append("`");
+            }
+            sb.append("\n");
+        }
+        if (p.rttSamples() > 0 && p.rttMinMs() > 0) {
+            IpIntelClassifier.GeoRttVerdict gv = data.geoRttVerdict();
+            sb.append("- **Baseline RTT & Geo Check:** min ")
+                    .append(p.rttMinMs()).append(" ms / med ").append(p.rttMedMs())
+                    .append(" ms (±").append(Math.max(0, p.rttJitterMs())).append(" ms, n=")
+                    .append(p.rttSamples()).append(")");
+            if (gv.status() != IpIntelClassifier.GeoRttStatus.UNKNOWN) {
+                sb.append(" — ").append(gv.status().name());
+                if (!gv.detail().isEmpty()) {
+                    sb.append(" (").append(escapeInline(gv.detail())).append(")");
+                }
+            }
+            sb.append("\n");
+        }
+        AltCorrelationEngine.TimezoneEstimate tzEst = AltCorrelationEngine.estimateTimezone(p.activeHours());
+        if (tzEst.isAvailable()) {
+            sb.append("- **Estimated Activity Timezone:** ~")
+                    .append(IpIntelClassifier.formatUtcOffset(tzEst.utcOffsetHours()))
+                    .append(" (").append(tzEst.confidencePct()).append("% confidence, quiet ")
+                    .append(String.format(Locale.ROOT, "%02d:00-%02d:00 UTC", tzEst.sleepStartUtc(), tzEst.sleepEndUtc()))
+                    .append(", ").append(tzEst.totalSlots()).append(" slots)");
+            if (data.lastIpIntel() != null && data.lastIpIntel().hasUtcOffset()) {
+                int ipOff = data.lastIpIntel().utcOffsetHours();
+                int diff = AltCorrelationEngine.circularHourDiff(tzEst.utcOffsetHours(), ipOff);
+                sb.append(" · IP ").append(IpIntelClassifier.formatUtcOffset(ipOff));
+                if (tzEst.isConfident() && diff >= 4) {
+                    sb.append(" **(CONFLICT ").append(diff).append("h)**");
+                }
+            }
+            sb.append("\n");
+        }
         sb.append("- **Simple Voice Chat:** ")
                 .append(p.voiceInstalled() ? (p.voiceDisabled() ? "Installed (Disabled)" : (p.voiceConnected() ? "Connected" : "Installed")) : "Not Installed")
                 .append("\n");
@@ -289,7 +404,7 @@ public final class DossierExporter {
             AltCorrelationEngine.IpUsage usage = p.ips().get(ip);
             IpIntelClassifier.IpIntelRecord intel = resolveIntel(data, ip);
             String hitsStr = usage != null ? String.valueOf(usage.hits()) : "—";
-            String loc = intel != null ? IpIntelClassifier.formatLocation(intel.country(), intel.city()) : "—";
+            String loc = intel != null ? intel.formatLocationRich() : "—";
             String prov = intel != null ? IpIntelClassifier.formatProvider(intel.asn(), intel.org()) : "—";
             String netCls = intel != null ? intel.netClass().displayEn() : "Unknown";
             String flags = formatIntelFlags(intel);
@@ -298,7 +413,7 @@ public final class DossierExporter {
                     .append(escapeCell(loc)).append(" | ")
                     .append(escapeCell(prov)).append(" | ")
                     .append(escapeCell(netCls)).append(" | ")
-                    .append(flags).append(" |\n");
+                    .append(escapeCell(flags)).append(" |\n");
         }
         sb.append("\n");
 
@@ -441,6 +556,19 @@ public final class DossierExporter {
         return null;
     }
 
+    private static JsonArray toFlagArray(String csvFlags) {
+        JsonArray arr = new JsonArray();
+        if (csvFlags != null && !csvFlags.isBlank()) {
+            for (String token : csvFlags.split(",")) {
+                String t = token.trim();
+                if (!t.isEmpty()) {
+                    arr.add(t);
+                }
+            }
+        }
+        return arr;
+    }
+
     private static JsonArray toStringArray(Iterable<String> items) {
         JsonArray arr = new JsonArray();
         if (items != null) {
@@ -477,7 +605,9 @@ public final class DossierExporter {
             return "—";
         }
         List<String> flags = new java.util.ArrayList<>();
-        if (intel.proxy()) {
+        if (intel.netClass() == IpIntelClassifier.NetClass.RESIDENTIAL_PROXY) {
+            flags.add("RESIDENTIAL_PROXY");
+        } else if (intel.proxy()) {
             flags.add("PROXY");
         }
         if (intel.hosting()) {
@@ -485,6 +615,12 @@ public final class DossierExporter {
         }
         if (intel.mobile()) {
             flags.add("MOBILE");
+        }
+        if (!intel.proxyType().isEmpty()) {
+            flags.add(intel.proxyType());
+        }
+        if (intel.riskScore() >= 0) {
+            flags.add("RISK:" + intel.riskScore());
         }
         return flags.isEmpty() ? "Clean" : String.join(", ", flags);
     }

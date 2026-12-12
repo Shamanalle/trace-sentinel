@@ -2,12 +2,20 @@ package com.kasper.tracesentinel.common;
 
 import com.kasper.tracesentinel.common.ip.AsnRules;
 import com.kasper.tracesentinel.common.ip.IpIntelClassifier;
+import com.kasper.tracesentinel.common.ip.IpIntelClassifier.GeoRttStatus;
+import com.kasper.tracesentinel.common.ip.IpIntelClassifier.GeoRttVerdict;
+import com.kasper.tracesentinel.common.ip.IpIntelClassifier.IpIntelRecord;
 import com.kasper.tracesentinel.common.ip.IpIntelClassifier.NetClass;
+import com.kasper.tracesentinel.common.ip.IpIntelClassifier.ProxyCheckOutcome;
+import com.kasper.tracesentinel.common.ip.NetworkSurgeTracker;
+import com.kasper.tracesentinel.common.ip.NetworkSurgeTracker.SurgeResult;
+import com.kasper.tracesentinel.common.ip.RdnsCityRules;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -98,13 +106,18 @@ class IpIntelClassifierTest {
             "49.36.120.4,   AS55836, Reliance Jio Infocomm,  , MOBILE_CGNAT",
             "83.149.21.9,   AS25159, MegaFon PJSC,           , MOBILE_CGNAT",
 
-            // VPN & Hosting across global + CIS
+            // VPN, Tor & Hosting across global + CIS (including v1.1.0 additions)
             "104.28.15.10,  AS13335, Cloudflare Inc.,        , VPN_HOSTING",
             "185.213.154.2, AS39351, 31173 Services AB,      , VPN_HOSTING",
             "65.108.14.9,   AS24940, Hetzner Online GmbH,    , VPN_HOSTING",
             "54.210.5.9,    AS16509, Amazon.com Inc.,        , VPN_HOSTING",
             "188.68.220.4,  AS49505, Selectel Ltd.,          , VPN_HOSTING",
             "194.87.10.12,  AS210644, Aeza International,    , VPN_HOSTING",
+            "185.220.101.5, AS60729, Stiftung Erneuerbare,   , VPN_HOSTING",
+            "185.220.100.8, AS205100, F3 Netze e.V.,         , VPN_HOSTING",
+            "185.195.24.1,  AS197540, netcup GmbH,           , VPN_HOSTING",
+            "193.233.15.2,  AS214320, VPS Provider,          , VPN_HOSTING",
+            "45.140.10.3,   AS212083, Cloud Node,            , VPN_HOSTING",
 
             // Dynamic Residential ISPs across US / EU / APAC / CIS
             "73.15.44.8,    AS7922,  Comcast Cable,          , RESIDENTIAL_DYNAMIC",
@@ -120,16 +133,26 @@ class IpIntelClassifierTest {
     }
 
     @Test
-    void keywordRdnsApiFlagsAndDedicatedResidentialClassification() {
-        // VPN keywords without known ASN
+    void keywordRdnsApiFlagsResidentialProxyAndDedicatedResidentialClassification() {
+        // VPN / proxy / tunnel keywords without known ASN
         assertEquals(NetClass.VPN_HOSTING,
                 IpIntelClassifier.classify("198.51.100.10", "AS64511", "ProtonVPN Exit", "", false, false, false));
         assertEquals(NetClass.VPN_HOSTING,
                 IpIntelClassifier.classify("198.51.100.11", "AS64511", "NordVPN Node", "", false, false, false));
-
-        // API proxy/hosting flags take priority
         assertEquals(NetClass.VPN_HOSTING,
+                IpIntelClassifier.classify("198.51.100.14", "AS64511", "Custom Relay", "vless-node-01.example.net", false, false, false));
+        assertEquals(NetClass.VPN_HOSTING,
+                IpIntelClassifier.classify("198.51.100.15", "AS64511", "BrightData Proxy", "", false, false, false));
+        assertEquals(NetClass.VPN_HOSTING,
+                IpIntelClassifier.classify("198.51.100.16", "AS64511", "Generic", "exit-node-1.example.org", false, false, false));
+
+        // Residential ISP flagged as proxy (non-hosting) -> RESIDENTIAL_PROXY (shared pool)
+        assertEquals(NetClass.RESIDENTIAL_PROXY,
                 IpIntelClassifier.classify("198.51.100.12", "AS7922", "Comcast Cable", "", true, false, false));
+        assertTrue(NetClass.RESIDENTIAL_PROXY.isSharedPool());
+        assertFalse(NetClass.RESIDENTIAL_PROXY.isCleanResidential());
+
+        // Hosting flag always resolves to VPN_HOSTING
         assertEquals(NetClass.VPN_HOSTING,
                 IpIntelClassifier.classify("198.51.100.13", "AS7922", "Comcast Cable", "", false, true, false));
 
@@ -152,6 +175,285 @@ class IpIntelClassifierTest {
         // Clean unknown when zero metadata
         assertEquals(NetClass.UNKNOWN,
                 IpIntelClassifier.classify("198.51.100.21", "", "", "", false, false, false));
+    }
+
+    @Test
+    void globalRdnsCityParsingCoversUsEuApacCisAndRejectsHostingAndUnscopedShortCodes(@TempDir Path tempDir) throws IOException {
+        // North America (ISP-scoped short codes & full names)
+        assertEquals("Seattle", IpIntelClassifier.inferCityFromRdns("c-73-15-44-8.hsd1.sea.comcast.net"));
+        assertEquals("New York", IpIntelClassifier.inferCityFromRdns("pool-108-20-1-2.nyc01.verizon.net"));
+        assertEquals("Toronto", IpIntelClassifier.inferCityFromRdns("host-toronto-02.rogers.com"));
+
+        // Europe & UK
+        assertEquals("Frankfurt", IpIntelClassifier.inferCityFromRdns("dsl-fra02.vodafone.de"));
+        assertEquals("Berlin", IpIntelClassifier.inferCityFromRdns("host-ber01.t-ipconnect.de"));
+        assertEquals("London", IpIntelClassifier.inferCityFromRdns("user-lon03.btcentralplus.com"));
+        assertEquals("Warsaw", IpIntelClassifier.inferCityFromRdns("host-warsaw-44.tpnet.pl"));
+
+        // APAC
+        assertEquals("Tokyo", IpIntelClassifier.inferCityFromRdns("user-tyo01.ocn.ne.jp"));
+        assertEquals("Sydney", IpIntelClassifier.inferCityFromRdns("sub-syd04.telstra.net"));
+        assertEquals("Singapore", IpIntelClassifier.inferCityFromRdns("cust-singapore-1.singnet.com.sg"));
+
+        // CIS
+        assertEquals("Yekaterinburg", IpIntelClassifier.inferCityFromRdns("95-165-44-2-ekb01.broadband.rostelecom.ru"));
+        assertEquals("Moscow", IpIntelClassifier.inferCityFromRdns("dynamicip-msk02.ertelecom.ru"));
+        assertEquals("Novosibirsk", IpIntelClassifier.inferCityFromRdns("user-nsk03.sibnet.ru"));
+        assertEquals("Almaty", IpIntelClassifier.inferCityFromRdns("cust-almaty-01.kazakhtelecom.kz"));
+
+        // Short 2-3 letter codes MUST NOT fire on unrelated domains without matching regional ISP domain markers
+        assertEquals("", IpIntelClassifier.inferCityFromRdns("server-fra.example.com"));
+        assertEquals("", IpIntelClassifier.inferCityFromRdns("host-nyc.company.org"));
+        assertEquals("", IpIntelClassifier.inferCityFromRdns("node-msk.randomdomain.io"));
+        assertEquals("", IpIntelClassifier.inferCityFromRdns("app-tyo.mycloud.example"));
+
+        // Hosting/VPN/Tor hostnames MUST NEVER infer a residential city, even with city tokens
+        assertEquals("", IpIntelClassifier.inferCityFromRdns("vps-frankfurt-01.hetzner.de"));
+        assertEquals("", IpIntelClassifier.inferCityFromRdns("nyc3.digitalocean.com"));
+        assertEquals("", IpIntelClassifier.inferCityFromRdns("tor-exit-moscow.example.ru"));
+        assertEquals("", IpIntelClassifier.inferCityFromRdns("moscow-01.nordvpn.com"));
+        assertEquals("", IpIntelClassifier.inferCityFromRdns(""));
+        assertEquals("", IpIntelClassifier.inferCityFromRdns(null));
+
+        // Loose city matching across transliterations and regional suffixes
+        assertTrue(IpIntelClassifier.sameCityLoose("Yekaterinburg", "Ekaterinburg"));
+        assertTrue(IpIntelClassifier.sameCityLoose("Frankfurt", "Frankfurt am Main"));
+        assertTrue(IpIntelClassifier.sameCityLoose("Kyiv", "Kiev"));
+        assertTrue(IpIntelClassifier.sameCityLoose("Saint Petersburg", "St Petersburg"));
+        assertFalse(IpIntelClassifier.sameCityLoose("Berlin", "Munich"));
+
+        // Custom YAML rDNS rules loading
+        String customRdnsYaml = """
+                ignored-prefixes:
+                  - pool
+                full-city-tokens:
+                  atlantis: "Atlantis"
+                scoped-short-codes:
+                  custom-isp:
+                    domain-markers:
+                      - ".mycustomisp.net"
+                    codes:
+                      atl: "Atlantis"
+                city-aliases:
+                  - ["Atlantis", "Lost City"]
+                """;
+        Path rdnsPath = tempDir.resolve("custom-rdns.yml");
+        Files.writeString(rdnsPath, customRdnsYaml, StandardCharsets.UTF_8);
+        RdnsCityRules customRdns = RdnsCityRules.load(rdnsPath);
+        assertEquals("Atlantis", customRdns.inferCity("pool-atl02.mycustomisp.net", AsnRules.defaultRules()));
+        assertEquals("", customRdns.inferCity("pool-atl02.unrelated.net", AsnRules.defaultRules()));
+        assertTrue(customRdns.sameCityLoose("Atlantis", "Lost City"));
+    }
+
+    @Test
+    void physicalGeoRttVerificationAndHighJitterAntiFalsePositiveGuard() {
+        // Server hosted in Frankfurt, DE
+        double fraLat = 50.1109;
+        double fraLon = 8.6821;
+        // Berlin, DE (~424 km)
+        double berLat = 52.5200;
+        double berLon = 13.4050;
+        // New York, US (~6200 km)
+        double nycLat = 40.7128;
+        double nycLon = -74.0060;
+
+        double fraToNyc = IpIntelClassifier.haversineKm(fraLat, fraLon, nycLat, nycLon);
+        assertTrue(fraToNyc > 6000.0 && fraToNyc < 6400.0, "Expected ~6200 km FRA-NYC, got " + fraToNyc);
+        double fraToBer = IpIntelClassifier.haversineKm(fraLat, fraLon, berLat, berLon);
+        assertTrue(fraToBer > 400.0 && fraToBer < 450.0, "Expected ~424 km FRA-BER, got " + fraToBer);
+
+        IpIntelRecord berlinIntel = new IpIntelRecord(
+                "84.132.10.9", "DE", "Berlin", "Berlin", "Berlin",
+                "AS3320", "Deutsche Telekom", "host-ber01.t-ipconnect.de",
+                NetClass.RESIDENTIAL_DYNAMIC, false, false, false,
+                berLat, berLon, "Europe/Berlin", 3600, 0, "", 1_750_000_000_000L
+        );
+        IpIntelRecord nycIntel = new IpIntelRecord(
+                "73.15.44.8", "US", "New York", "NY", "New York",
+                "AS7922", "Comcast", "pool.nyc.comcast.net",
+                NetClass.RESIDENTIAL_DYNAMIC, false, false, false,
+                nycLat, nycLon, "America/New_York", -18000, 0, "", 1_750_000_000_000L
+        );
+
+        // 1. Direct consistent route: Frankfurt <-> Berlin at 22 ms
+        GeoRttVerdict consistent = IpIntelClassifier.evaluateGeoRtt(berlinIntel, 22, 24, 2, 10, fraLat, fraLon);
+        assertEquals(GeoRttStatus.CONSISTENT, consistent.status());
+        assertFalse(consistent.status().isMismatch());
+
+        // 2. Physically impossible fast: GeoIP claims New York (~6200 km, floor ~42 ms) yet min RTT is 15 ms
+        GeoRttVerdict impossibleFast = IpIntelClassifier.evaluateGeoRtt(nycIntel, 15, 17, 2, 8, fraLat, fraLon);
+        assertEquals(GeoRttStatus.IMPOSSIBLE_FAST, impossibleFast.status());
+        assertTrue(impossibleFast.status().isMismatch());
+
+        // 3. Stable high overhead: Berlin (~424 km, direct norm <= 67 ms, threshold 112 ms) with steady 145 ms & jitter 4 ms
+        GeoRttVerdict highOverhead = IpIntelClassifier.evaluateGeoRtt(berlinIntel, 145, 148, 4, 8, fraLat, fraLon);
+        assertEquals(GeoRttStatus.HIGH_OVERHEAD, highOverhead.status());
+        assertTrue(highOverhead.status().isMismatch());
+
+        // 4. CRITICAL Anti-FP: High jitter (> 35 ms = unstable Wi-Fi / cellular lag) MUST NOT trigger HIGH_OVERHEAD
+        GeoRttVerdict highJitterLag = IpIntelClassifier.evaluateGeoRtt(berlinIntel, 145, 195, 42, 10, fraLat, fraLon);
+        assertEquals(GeoRttStatus.CONSISTENT, highJitterLag.status(),
+                "High jitter (>35 ms) must be treated as Wi-Fi/mobile lag, not VPN HIGH_OVERHEAD");
+
+        // 5. Insufficient samples (< 4) or missing coords -> UNKNOWN
+        assertEquals(GeoRttStatus.UNKNOWN,
+                IpIntelClassifier.evaluateGeoRtt(berlinIntel, 22, 24, 2, 3, fraLat, fraLon).status());
+        assertEquals(GeoRttStatus.UNKNOWN,
+                IpIntelClassifier.evaluateGeoRtt(berlinIntel, 22, 24, 2, 10, Double.NaN, Double.NaN).status());
+    }
+
+    @Test
+    void proxyCheckV2ParserDiscardsGenericNonProxyLabelsAndEnforcesDailyBudget() {
+        String ip = "73.15.44.8";
+
+        // CRITICAL Anti-FP: proxy="no" + type="Residential" + risk=0 MUST NOT populate proxyType or classify as RESIDENTIAL_PROXY
+        String cleanResidentialJson = """
+                {
+                  "status": "ok",
+                  "73.15.44.8": {
+                    "asn": "AS7922",
+                    "provider": "Comcast Cable Communications",
+                    "isocode": "US",
+                    "region": "Washington",
+                    "city": "Seattle",
+                    "latitude": 47.6062,
+                    "longitude": -122.3321,
+                    "timezone": "America/Los_Angeles",
+                    "proxy": "no",
+                    "type": "Residential",
+                    "risk": 0
+                  }
+                }
+                """;
+        ProxyCheckOutcome cleanRes = IpIntelClassifier.parseProxyCheckResponse(ip, cleanResidentialJson);
+        assertTrue(cleanRes.ok());
+        assertFalse(cleanRes.isProxy());
+        assertEquals(0, cleanRes.riskScore());
+        assertEquals("", cleanRes.proxyType(), "Generic 'Residential' label on proxy='no' MUST be discarded");
+        assertEquals(NetClass.RESIDENTIAL_DYNAMIC, IpIntelClassifier.classify(
+                ip, cleanRes.asn(), cleanRes.org(), "", cleanRes.isProxy(), false, false, cleanRes.riskScore(), cleanRes.proxyType()
+        ));
+
+        // Clean Business & Wireless with proxy="no" and risk < 50 must also clear proxyType
+        String cleanBusinessJson = """
+                {"status":"ok","73.15.44.8":{"proxy":"no","type":"Business","risk":12,"asn":"AS64500","organisation":"Office Fiber"}}
+                """;
+        ProxyCheckOutcome cleanBiz = IpIntelClassifier.parseProxyCheckResponse(ip, cleanBusinessJson);
+        assertTrue(cleanBiz.ok());
+        assertEquals("", cleanBiz.proxyType());
+        assertEquals(NetClass.RESIDENTIAL_DEDICATED, IpIntelClassifier.classify(
+                ip, cleanBiz.asn(), cleanBiz.org(), "", cleanBiz.isProxy(), false, false, cleanBiz.riskScore(), cleanBiz.proxyType()
+        ));
+
+        String cleanWirelessJson = """
+                {"status":"ok","73.15.44.8":{"proxy":"no","type":"Wireless","risk":25,"asn":"AS21928","organisation":"T-Mobile USA"}}
+                """;
+        ProxyCheckOutcome cleanCell = IpIntelClassifier.parseProxyCheckResponse(ip, cleanWirelessJson);
+        assertTrue(cleanCell.ok());
+        assertEquals("", cleanCell.proxyType());
+        assertEquals(NetClass.MOBILE_CGNAT, IpIntelClassifier.classify(
+                ip, cleanCell.asn(), cleanCell.org(), "", cleanCell.isProxy(), false, true, cleanCell.riskScore(), cleanCell.proxyType()
+        ));
+
+        // Actual residential proxy: proxy="yes", type="Compromised Server", risk=82 -> RESIDENTIAL_PROXY
+        String compromisedProxyJson = """
+                {"status":"ok","73.15.44.8":{"proxy":"yes","type":"Compromised Server","risk":82,"asn":"AS7922","organisation":"Comcast Cable"}}
+                """;
+        ProxyCheckOutcome resProxy = IpIntelClassifier.parseProxyCheckResponse(ip, compromisedProxyJson);
+        assertTrue(resProxy.ok());
+        assertTrue(resProxy.isProxy());
+        assertEquals(82, resProxy.riskScore());
+        assertEquals("Compromised Server", resProxy.proxyType());
+        assertEquals(NetClass.RESIDENTIAL_PROXY, IpIntelClassifier.classify(
+                ip, resProxy.asn(), resProxy.org(), "", resProxy.isProxy(), false, false, resProxy.riskScore(), resProxy.proxyType()
+        ));
+
+        // Explicit VPN / Tor type -> VPN_HOSTING
+        String vpnTypeJson = """
+                {"status":"ok","73.15.44.8":{"proxy":"yes","type":"VPN","risk":66,"asn":"AS64500","organisation":"Generic Net"}}
+                """;
+        ProxyCheckOutcome vpnOut = IpIntelClassifier.parseProxyCheckResponse(ip, vpnTypeJson);
+        assertEquals(NetClass.VPN_HOSTING, IpIntelClassifier.classify(
+                ip, vpnOut.asn(), vpnOut.org(), "", vpnOut.isProxy(), false, false, vpnOut.riskScore(), vpnOut.proxyType()
+        ));
+
+        String torTypeJson = """
+                {"status":"ok","73.15.44.8":{"proxy":"yes","type":"Tor","risk":95,"asn":"AS64500","organisation":"Generic Net"}}
+                """;
+        ProxyCheckOutcome torOut = IpIntelClassifier.parseProxyCheckResponse(ip, torTypeJson);
+        assertEquals(NetClass.VPN_HOSTING, IpIntelClassifier.classify(
+                ip, torOut.asn(), torOut.org(), "", torOut.isProxy(), false, false, torOut.riskScore(), torOut.proxyType()
+        ));
+
+        // Daily UTC quota limiter (free cap = 85, keyed cap = 900, UTC day rollover resets)
+        AtomicLong epochDay = new AtomicLong(20_500L);
+        IpIntelClassifier budgeted = new IpIntelClassifier(
+                AsnRules.defaultRules(), RdnsCityRules.defaultRules(),
+                System::nanoTime, epochDay::get,
+                IpIntelClassifier.DEFAULT_MAX_TOKENS, IpIntelClassifier.DEFAULT_REFILL_PER_SECOND
+        );
+        budgeted.configureProxyCheck(true, "", 85, 900);
+        for (int i = 0; i < 85; i++) {
+            assertTrue(budgeted.tryAcquireProxyCheckBudget(), "Free proxycheck budget call #" + (i + 1) + " should succeed");
+        }
+        assertFalse(budgeted.tryAcquireProxyCheckBudget(), "86th free proxycheck call on same UTC day must be blocked");
+
+        // Advancing UTC epoch day resets budget cleanly
+        epochDay.incrementAndGet();
+        assertTrue(budgeted.tryAcquireProxyCheckBudget(), "Next UTC day must reset proxycheck quota");
+
+        // Providing an API key unlocks the keyed daily limit
+        budgeted.configureProxyCheck(true, "test-api-key", 85, 120);
+        for (int i = 1; i < 120; i++) {
+            assertTrue(budgeted.tryAcquireProxyCheckBudget());
+        }
+        assertFalse(budgeted.tryAcquireProxyCheckBudget());
+    }
+
+    @Test
+    void networkSurgeTrackerTriggersAtThresholdDeduplicatesExpiresAndStaysBounded() {
+        long windowMs = 30L * 60_000L;
+        NetworkSurgeTracker tracker = new NetworkSurgeTracker(windowMs, 4, 32, 32);
+        long t0 = 1_750_000_000_000L;
+
+        UUID u1 = UUID.randomUUID();
+        UUID u2 = UUID.randomUUID();
+        UUID u3 = UUID.randomUUID();
+        UUID u4 = UUID.randomUUID();
+        UUID u5 = UUID.randomUUID();
+
+        // First 3 distinct joins + duplicate join by u1 do not trigger
+        assertEquals(new SurgeResult(1, false), tracker.recordSubnet20Hit("198.51.96.0/20", u1, t0));
+        assertEquals(new SurgeResult(1, false), tracker.recordSubnet20Hit("198.51.96.0/20", u1, t0 + 1000L));
+        assertEquals(new SurgeResult(2, false), tracker.recordSubnet20Hit("198.51.96.0/20", u2, t0 + 2000L));
+        assertEquals(new SurgeResult(3, false), tracker.recordSubnet20Hit("198.51.96.0/20", u3, t0 + 3000L));
+
+        // 4th unique fresh join hits threshold and fires newlyTriggered = true
+        assertEquals(new SurgeResult(4, true), tracker.recordSubnet20Hit("198.51.96.0/20", u4, t0 + 4000L));
+        // 5th within same window keeps counting without re-spamming alert
+        assertEquals(new SurgeResult(5, false), tracker.recordSubnet20Hit("198.51.96.0/20", u5, t0 + 5000L));
+        assertEquals(5, tracker.getSubnet20Count("198.51.96.0/20", t0 + 6000L));
+
+        // ASN surge tracking normalizes case
+        assertFalse(tracker.recordAsnHit("as24940", u1, t0).newlyTriggered());
+        assertFalse(tracker.recordAsnHit("AS24940", u2, t0 + 1000L).newlyTriggered());
+        assertFalse(tracker.recordAsnHit("24940", u3, t0 + 2000L).newlyTriggered());
+        assertTrue(tracker.recordAsnHit("AS24940", u4, t0 + 3000L).newlyTriggered());
+        assertEquals(4, tracker.getAsnCount("as24940", t0 + 4000L));
+
+        // Window expiry resets active counts and re-arms future alerts
+        long afterWindow = t0 + windowMs + 60_000L;
+        assertEquals(0, tracker.getSubnet20Count("198.51.96.0/20", afterWindow));
+        tracker.prune(afterWindow);
+        assertEquals(0, tracker.trackedSubnetBuckets());
+        assertEquals(0, tracker.trackedAsnBuckets());
+
+        // Bounded bucket eviction guarantees fixed memory ceiling
+        for (int i = 0; i < 60; i++) {
+            tracker.recordSubnet20Hit("198.51." + i + ".0/20", UUID.randomUUID(), afterWindow);
+        }
+        assertTrue(tracker.trackedSubnetBuckets() <= 32,
+                "Subnet bucket count must stay <= maxBuckets (32), got " + tracker.trackedSubnetBuckets());
     }
 
     @Test

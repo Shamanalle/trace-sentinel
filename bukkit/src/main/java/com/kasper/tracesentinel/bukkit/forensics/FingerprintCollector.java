@@ -17,6 +17,8 @@ import com.kasper.tracesentinel.common.biometrics.MouseSensitivityAnalyzer;
 import com.kasper.tracesentinel.common.correlation.AltCorrelationEngine;
 import com.kasper.tracesentinel.common.ip.AsnRules;
 import com.kasper.tracesentinel.common.ip.IpIntelClassifier;
+import com.kasper.tracesentinel.common.ip.NetworkSurgeTracker;
+import com.kasper.tracesentinel.common.ip.RdnsCityRules;
 import com.kasper.tracesentinel.common.report.DossierExporter;
 import com.kasper.tracesentinel.common.storage.ForensicsStore;
 import com.kasper.tracesentinel.common.webhook.DiscordWebhookNotifier;
@@ -27,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -54,6 +57,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import net.kyori.adventure.text.Component;
@@ -187,6 +191,14 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         volatile String loginStartUuid = "";
         final int[] activeHours = new int[24];
         volatile String fingerprintHash = "";
+        volatile String rttIp = "";
+        volatile int rttMinMs = -1;
+        volatile int rttMedMs = -1;
+        volatile int rttJitterMs = -1;
+        volatile int rttSamples = 0;
+        volatile String handshakeSeq = "";
+        volatile String handshakeSeqHash = "";
+        volatile String loginBotFlags = "";
         volatile long firstSeen = 0L;
         volatile long lastSeen = 0L;
         volatile int joins = 0;
@@ -215,6 +227,31 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         volatile String loginStartUuid = "";
         volatile String brand = "";
         final Set<String> trueC2sChannels = Collections.synchronizedSet(new LinkedHashSet<>());
+        final List<String> cfgPacketOrder = Collections.synchronizedList(new ArrayList<>(12));
+        volatile boolean sawKnownPacks = false;
+        volatile boolean sawClientSettingsInCfg = false;
+        volatile boolean sawBrandInCfg = false;
+        volatile boolean sawRegisterInCfg = false;
+
+        void recordCfgStep(String code) {
+            if (code == null || code.isEmpty()) {
+                return;
+            }
+            synchronized (cfgPacketOrder) {
+                if (cfgPacketOrder.size() < 12 && !cfgPacketOrder.contains(code)) {
+                    cfgPacketOrder.add(code);
+                }
+            }
+        }
+
+        String buildHandshakeSeq() {
+            synchronized (cfgPacketOrder) {
+                if (cfgPacketOrder.isEmpty()) {
+                    return "";
+                }
+                return "C:" + String.join(",", cfgPacketOrder);
+            }
+        }
     }
 
     private static final class ActiveSession {
@@ -242,12 +279,59 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         volatile long lastBrandChangeMs = 0L;
         volatile long lastOptionsSaveMs = 0L;
 
+        // Sliding 36-sample RTT ring buffer (sampled every 5s after 8s warmup)
+        final int[] rttRing = new int[36];
+        int rttRingCount = 0;
+        int rttRingCursor = 0;
+        volatile boolean hasPreJoinBuf = false;
+        volatile boolean sawKnownPacks = false;
+        volatile boolean rttMismatchAlerted = false;
+
         ActiveSession(UUID uuid, long joinTs, String ip, boolean isFreshAccount) {
             this.uuid = uuid;
             this.joinTs = joinTs;
             this.ip = ip;
             this.isFreshAccount = isFreshAccount;
             this.lastActiveInputMs = joinTs;
+        }
+
+        synchronized boolean recordRttSample(int pingMs, Profile p) {
+            if (p == null || pingMs <= 0 || pingMs >= 5000) {
+                return false;
+            }
+            if (!ip.isEmpty() && !ip.equals(p.rttIp)) {
+                p.rttIp = ip;
+                p.rttMinMs = -1;
+                p.rttMedMs = -1;
+                p.rttJitterMs = -1;
+                p.rttSamples = 0;
+                rttRingCount = 0;
+                rttRingCursor = 0;
+                rttMismatchAlerted = false;
+            }
+            rttRing[rttRingCursor] = pingMs;
+            rttRingCursor = (rttRingCursor + 1) % rttRing.length;
+            if (rttRingCount < rttRing.length) {
+                rttRingCount++;
+            }
+            int[] sorted = new int[rttRingCount];
+            System.arraycopy(rttRing, 0, sorted, 0, rttRingCount);
+            Arrays.sort(sorted);
+            int min = sorted[0];
+            int med = sorted[rttRingCount / 2];
+            int[] absDevs = new int[rttRingCount];
+            for (int i = 0; i < rttRingCount; i++) {
+                absDevs[i] = Math.abs(sorted[i] - med);
+            }
+            Arrays.sort(absDevs);
+            int mad = absDevs[rttRingCount / 2];
+
+            p.rttIp = ip;
+            p.rttMinMs = (p.rttMinMs <= 0) ? min : Math.min(p.rttMinMs, min);
+            p.rttMedMs = med;
+            p.rttJitterMs = mad;
+            p.rttSamples = Math.min(9999, p.rttSamples + 1);
+            return rttRingCount == 5 || (rttRingCount > 0 && (p.rttSamples % 6 == 0));
         }
     }
 
@@ -348,7 +432,13 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
     private final Set<UUID> alertedWatchThisSession = ConcurrentHashMap.newKeySet();
     private final Set<UUID> vpnAlertedThisSession = ConcurrentHashMap.newKeySet();
     private final Set<UUID> spoofAlertedThisSession = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> packAlertedThisSession = ConcurrentHashMap.newKeySet();
     private final Map<String, Long> pairAlertCooldowns = new ConcurrentHashMap<>();
+    private final Map<String, Long> ipDeepCheckAttemptedAt = new ConcurrentHashMap<>();
+    private final NetworkSurgeTracker surgeTracker = new NetworkSurgeTracker();
+    private final AtomicInteger zoomTickCounter = new AtomicInteger(0);
+    private final AtomicBoolean autoServerCoordsRequested = new AtomicBoolean(false);
+    private volatile IpIntelClassifier.ServerCoords cachedAutoServerCoords;
     private final Deque<UUID> recentOrder = new ArrayDeque<>();
 
     private volatile AltCorrelationEngine.CorpusStats cachedCorpus;
@@ -369,7 +459,14 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
     private volatile boolean alertBrandSpoof = true;
     private volatile boolean collectMouseSensitivity = true;
     private volatile boolean collectResourcePackCache = true;
+    private volatile boolean packAnomalyEnabled = true;
+    private volatile long packFakeApplyMs = 10L;
+    private volatile long packFastApplyMs = 35L;
+    private volatile boolean surgeEnabled = true;
+    private volatile int surgeWindowMinutes = 30;
+    private volatile int surgeFreshThreshold = 4;
     private volatile boolean ipIntelEnabled = true;
+    private volatile boolean geoRttEnabled = true;
     private volatile long ipIntelTtlMs = 7L * 24L * 3_600_000L;
     private volatile long ipIntelFailTtlMs = 5L * 60_000L;
     private volatile String exportDirectory = "exports";
@@ -438,6 +535,14 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         this.alertBrandSpoof = cfg.getBoolean("forensics.alert-brand-spoof", true);
         this.collectMouseSensitivity = cfg.getBoolean("forensics.collect-mouse-sensitivity", true);
         this.collectResourcePackCache = cfg.getBoolean("forensics.collect-resource-pack-cache", true);
+        this.packAnomalyEnabled = cfg.getBoolean("forensics.pack-anomaly.enabled", true);
+        this.packFakeApplyMs = Math.max(1L, Math.min(500L, cfg.getLong("forensics.pack-anomaly.fake-apply-ms", 10L)));
+        this.packFastApplyMs = Math.max(this.packFakeApplyMs, Math.min(2000L, cfg.getLong("forensics.pack-anomaly.fast-apply-ms", 35L)));
+
+        this.surgeEnabled = cfg.getBoolean("forensics.surge.enabled", true);
+        this.surgeWindowMinutes = Math.max(5, Math.min(180, cfg.getInt("forensics.surge.window-minutes", 30)));
+        this.surgeFreshThreshold = Math.max(2, Math.min(50, cfg.getInt("forensics.surge.fresh-joins-threshold", 4)));
+        this.surgeTracker.configure(this.surgeWindowMinutes * 60_000L, this.surgeFreshThreshold);
 
         ZoneId zone = parseZoneId(cfg.getString("forensics.log-timezone", "UTC"));
         this.timeFmt = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(zone);
@@ -448,13 +553,82 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         this.serverName = (srvNameCfg == null || srvNameCfg.isBlank()) ? "Minecraft Server" : srvNameCfg.trim();
 
         this.ipIntelEnabled = cfg.getBoolean("ip-intel.enabled", true);
+        this.geoRttEnabled = cfg.getBoolean("ip-intel.geo-rtt.enabled", true);
         this.ipIntelTtlMs = Math.max(1, cfg.getInt("ip-intel.cache-ttl-days", 7)) * 24L * 3_600_000L;
         this.ipIntelFailTtlMs = Math.max(1, cfg.getInt("ip-intel.retry-failed-minutes", 5)) * 60_000L;
 
         int reqPerMin = Math.max(1, cfg.getInt("ip-intel.requests-per-minute", 30));
         int burst = Math.max(1, cfg.getInt("ip-intel.burst-capacity", 10));
         AsnRules rules = loadAsnRules(cfg.getString("ip-intel.custom-asn-rules-file", "asn-rules.yml"));
-        this.ipClassifier = new IpIntelClassifier(rules, System::nanoTime, burst, reqPerMin / 60.0);
+        RdnsCityRules rdnsRules = loadRdnsCityRules(cfg.getString("ip-intel.custom-rdns-cities-file", "rdns-cities.yml"));
+
+        IpIntelClassifier classifier = new IpIntelClassifier(
+                rules,
+                rdnsRules,
+                System::nanoTime,
+                () -> LocalDate.now(ZoneOffset.UTC).toEpochDay(),
+                burst,
+                reqPerMin / 60.0
+        );
+        boolean proxyCheckEnabled = cfg.getBoolean("ip-intel.proxycheck.enabled", true);
+        String proxyCheckApiKey = cfg.getString("ip-intel.proxycheck.api-key", "");
+        int pcFree = Math.max(0, cfg.getInt("ip-intel.proxycheck.daily-limit-free", IpIntelClassifier.DEFAULT_PROXYCHECK_DAILY_FREE));
+        int pcKeyed = Math.max(0, cfg.getInt("ip-intel.proxycheck.daily-limit-keyed", IpIntelClassifier.DEFAULT_PROXYCHECK_DAILY_KEYED));
+        classifier.configureProxyCheck(proxyCheckEnabled, proxyCheckApiKey, pcFree, pcKeyed);
+
+        String serverLocMode = cfg.getString("ip-intel.geo-rtt.server-location", "auto");
+        double manualLat = cfg.getDouble("ip-intel.geo-rtt.server-lat", 0.0);
+        double manualLon = cfg.getDouble("ip-intel.geo-rtt.server-lon", 0.0);
+        if (IpIntelClassifier.hasValidCoords(manualLat, manualLon)) {
+            classifier.setServerCoords(manualLat, manualLon);
+        }
+        boolean autoLocate = serverLocMode == null || serverLocMode.isBlank() || "auto".equalsIgnoreCase(serverLocMode.trim());
+        if (autoLocate && this.cachedAutoServerCoords != null && this.cachedAutoServerCoords.isValid()) {
+            classifier.setServerCoords(this.cachedAutoServerCoords.lat(), this.cachedAutoServerCoords.lon());
+        }
+        this.ipClassifier = classifier;
+
+        if (this.ipIntelEnabled && this.geoRttEnabled && autoLocate
+                && this.cachedAutoServerCoords == null
+                && autoServerCoordsRequested.compareAndSet(false, true)) {
+            scheduleAutoDetectServerCoordsAsync(classifier);
+        }
+    }
+
+    private void scheduleAutoDetectServerCoordsAsync(IpIntelClassifier targetClassifier) {
+        workerExecutor.execute(() -> {
+            IpIntelClassifier.ServerCoords coords = targetClassifier.fetchSelfServerCoordsSync();
+            if (coords != null && coords.isValid()) {
+                this.cachedAutoServerCoords = coords;
+                IpIntelClassifier active = this.ipClassifier;
+                if (active != null) {
+                    active.setServerCoords(coords.lat(), coords.lon());
+                }
+                plugin.getLogger().info("[Forensics] Auto-detected server node location: "
+                        + IpIntelClassifier.formatLocation(coords.country(), coords.city())
+                        + String.format(Locale.ROOT, " (%.2f, %.2f)", coords.lat(), coords.lon()));
+            }
+        });
+    }
+
+    private RdnsCityRules loadRdnsCityRules(String fileName) {
+        if (fileName != null && !fileName.isBlank()) {
+            Path dataDir = plugin.getDataFolder().toPath().toAbsolutePath().normalize();
+            Path customPath = dataDir.resolve(fileName.trim()).normalize();
+            if (customPath.startsWith(dataDir) && Files.isRegularFile(customPath)) {
+                try {
+                    RdnsCityRules loaded = RdnsCityRules.load(customPath);
+                    plugin.getLogger().info("[Forensics] Loaded rDNS city rules from " + customPath.getFileName()
+                            + " (fullCities=" + loaded.fullCityTokens().size()
+                            + ", regionalGroups=" + loaded.scopedShortCodeGroups().size() + ").");
+                    return loaded;
+                } catch (Throwable ex) {
+                    plugin.getLogger().warning("[Forensics] Failed to load custom rDNS city rules '" + fileName
+                            + "'; using bundled defaults: " + ex.getMessage());
+                }
+            }
+        }
+        return RdnsCityRules.defaultRules();
     }
 
     private AsnRules loadAsnRules(String fileName) {
@@ -705,6 +879,119 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         return Optional.of(p.brand);
     }
 
+    public IpIntelClassifier.GeoRttVerdict getGeoRttVerdict(UUID uuid) {
+        if (!geoRttEnabled || uuid == null) {
+            return IpIntelClassifier.GeoRttVerdict.UNKNOWN;
+        }
+        Profile p = profiles.get(uuid);
+        IpIntelClassifier classifier = this.ipClassifier;
+        if (p == null || classifier == null || p.rttSamples <= 0 || p.rttMinMs <= 0 || p.lastIp.isEmpty()) {
+            return IpIntelClassifier.GeoRttVerdict.UNKNOWN;
+        }
+        if (!p.rttIp.isEmpty() && !p.rttIp.equals(p.lastIp)) {
+            return IpIntelClassifier.GeoRttVerdict.UNKNOWN;
+        }
+        IpIntelClassifier.IpIntelRecord intel = ipIntelCache.get(p.lastIp);
+        if (intel == null || !intel.hasGeoCoords()) {
+            return IpIntelClassifier.GeoRttVerdict.UNKNOWN;
+        }
+        return classifier.evaluateGeoRtt(intel, p.rttMinMs, p.rttMedMs, p.rttJitterMs, p.rttSamples);
+    }
+
+    public AltCorrelationEngine.TimezoneEstimate getEstimatedTimezone(UUID uuid) {
+        if (uuid == null) {
+            return AltCorrelationEngine.TimezoneEstimate.UNKNOWN;
+        }
+        Profile p = profiles.get(uuid);
+        if (p == null) {
+            return AltCorrelationEngine.TimezoneEstimate.UNKNOWN;
+        }
+        int[] copy;
+        synchronized (p.activeHours) {
+            copy = Arrays.copyOf(p.activeHours, 24);
+        }
+        return AltCorrelationEngine.estimateTimezone(copy);
+    }
+
+    public Optional<String> getHandshakeHash(UUID uuid) {
+        if (uuid == null) {
+            return Optional.empty();
+        }
+        Profile p = profiles.get(uuid);
+        if (p == null || p.handshakeSeqHash.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(p.handshakeSeqHash);
+    }
+
+    public Set<String> getLoginAnomalyFlags(UUID uuid) {
+        if (uuid == null) {
+            return Set.of();
+        }
+        Profile p = profiles.get(uuid);
+        if (p == null || p.loginBotFlags.isEmpty()) {
+            return Set.of();
+        }
+        return Collections.unmodifiableSet(parseCsvFlags(p.loginBotFlags));
+    }
+
+    public int getSubnet20SurgeCount(String ip) {
+        if (!surgeEnabled || ip == null || ip.isBlank()) {
+            return 0;
+        }
+        String sub20 = IpIntelClassifier.subnet20(ip);
+        return sub20.isEmpty() ? 0 : surgeTracker.getSubnet20Count(sub20, System.currentTimeMillis());
+    }
+
+    public int getAsnSurgeCount(String asn) {
+        if (!surgeEnabled || asn == null || asn.isBlank()) {
+            return 0;
+        }
+        return surgeTracker.getAsnCount(asn, System.currentTimeMillis());
+    }
+
+    public int getPlayerRttMinMs(UUID uuid) {
+        Profile p = uuid != null ? profiles.get(uuid) : null;
+        return p != null ? p.rttMinMs : -1;
+    }
+
+    public int getPlayerRttMedMs(UUID uuid) {
+        Profile p = uuid != null ? profiles.get(uuid) : null;
+        return p != null ? p.rttMedMs : -1;
+    }
+
+    public int getPlayerRttJitterMs(UUID uuid) {
+        Profile p = uuid != null ? profiles.get(uuid) : null;
+        return p != null ? p.rttJitterMs : -1;
+    }
+
+    public Optional<String> getPlayerRdnsCity(UUID uuid) {
+        if (uuid == null) {
+            return Optional.empty();
+        }
+        Profile p = profiles.get(uuid);
+        if (p == null || p.lastIp.isEmpty()) {
+            return Optional.empty();
+        }
+        IpIntelClassifier.IpIntelRecord intel = ipIntelCache.get(p.lastIp);
+        if (intel == null || intel.rdnsCity().isEmpty() || intel.isSuspicious()) {
+            return Optional.empty();
+        }
+        return Optional.of(intel.rdnsCity());
+    }
+
+    public int getPlayerIpRiskScore(UUID uuid) {
+        if (uuid == null) {
+            return -1;
+        }
+        Profile p = profiles.get(uuid);
+        if (p == null || p.lastIp.isEmpty()) {
+            return -1;
+        }
+        IpIntelClassifier.IpIntelRecord intel = ipIntelCache.get(p.lastIp);
+        return intel != null ? intel.riskScore() : -1;
+    }
+
     public CompletableFuture<Path> exportDossierAsync(UUID uuid, DossierExporter.Format format) {
         if (uuid == null || !profiles.containsKey(uuid)) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Profile not found for UUID " + uuid));
@@ -745,6 +1032,7 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
             if (rule != null) {
                 notes.add("Matched watchlist rule: " + rule.key + " (" + rule.action.name() + ") - " + rule.reason);
             }
+            IpIntelClassifier.GeoRttVerdict geoRttVerdict = getGeoRttVerdict(uuid);
             DossierExporter.DossierData dossier = new DossierExporter.DossierData(
                     System.currentTimeMillis(),
                     serverName,
@@ -754,7 +1042,8 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                     matches,
                     cluster,
                     sessions,
-                    notes
+                    notes,
+                    geoRttVerdict
             );
             Path exportDir = plugin.getDataFolder().toPath().resolve(exportDirectory);
             try {
@@ -835,17 +1124,30 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
 
     private void startBackgroundTickers() {
         this.zoomCheckTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            if (!enabled || !collectMouseSensitivity || activeSessions.isEmpty()) {
+            if (!enabled || activeSessions.isEmpty()) {
                 return;
             }
+            int tick = zoomTickCounter.incrementAndGet();
+            boolean sampleRtt = geoRttEnabled && (tick % 5 == 0);
+            long now = sampleRtt ? System.currentTimeMillis() : 0L;
             for (Player p : Bukkit.getOnlinePlayers()) {
                 ActiveSession sess = activeSessions.get(p.getUniqueId());
                 if (sess == null) {
                     continue;
                 }
-                boolean zooming = p.isInsideVehicle()
-                        || (p.isHandRaised() && p.getActiveItem().getType() == Material.SPYGLASS);
-                sess.suppressMouseSampling = zooming;
+                if (collectMouseSensitivity) {
+                    boolean zooming = p.isInsideVehicle()
+                            || (p.isHandRaised() && p.getActiveItem().getType() == Material.SPYGLASS);
+                    sess.suppressMouseSampling = zooming;
+                }
+                if (sampleRtt && (now - sess.joinTs) >= 8_000L) {
+                    int ping = p.getPing();
+                    Profile prof = profiles.get(sess.uuid);
+                    if (prof != null && sess.recordRttSample(ping, prof)) {
+                        store.saveProfileAsync(toStoreRow(prof));
+                        checkGeoRttMismatchIfReady(p, prof, sess);
+                    }
+                }
             }
         }, 20L, 20L);
 
@@ -870,6 +1172,10 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         if (pairAlertCooldowns.size() > 512) {
             pairAlertCooldowns.entrySet().removeIf(e -> now - e.getValue() > PAIR_ALERT_COOLDOWN_MS);
         }
+        if (ipDeepCheckAttemptedAt.size() > 512) {
+            ipDeepCheckAttemptedAt.entrySet().removeIf(e -> now - e.getValue() > 10L * 60_000L);
+        }
+        surgeTracker.prune(now);
 
         List<UUID> activeNow = new ArrayList<>();
         int utcHour = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneOffset.UTC).getHour();
@@ -959,6 +1265,35 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
             }
             putBounded(preJoinByUuid, offlineUuid, buf, MAX_PREJOIN_ENTRIES);
         }
+    }
+
+    @Override
+    public void onConfigurationStep(Object channel, UUID uuid, String stepCode) {
+        if (!enabled || stepCode == null || stepCode.isEmpty()) {
+            return;
+        }
+        PreJoinBuffer buf = channel != null ? preJoinByChannel.get(channel) : null;
+        if (buf == null && uuid != null) {
+            buf = preJoinByUuid.get(uuid);
+        }
+        if (buf == null && channel != null && (uuid == null || !activeSessions.containsKey(uuid))) {
+            buf = getOrCreateChannelBuffer(channel);
+        }
+        if (buf == null) {
+            return;
+        }
+        if (uuid != null) {
+            putBoundedIfAbsent(preJoinByUuid, uuid, buf, MAX_PREJOIN_ENTRIES);
+        }
+        switch (stepCode) {
+            case "CI" -> buf.sawClientSettingsInCfg = true;
+            case "KP" -> buf.sawKnownPacks = true;
+            case "BR" -> buf.sawBrandInCfg = true;
+            case "RG" -> buf.sawRegisterInCfg = true;
+            default -> {
+            }
+        }
+        buf.recordCfgStep(stepCode);
     }
 
     @Override
@@ -1209,6 +1544,8 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         ActiveSession sess = new ActiveSession(uuid, now, ip, isFreshAccount);
 
         if (preBuf != null) {
+            sess.hasPreJoinBuf = true;
+            sess.sawKnownPacks = preBuf.sawKnownPacks;
             if (!preBuf.rawHostPort.isEmpty()) {
                 p.hostnameRaw = preBuf.rawHostPort;
                 p.hostnameNorm = preBuf.hostnameNorm;
@@ -1222,6 +1559,11 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
             if (!preBuf.brand.isEmpty()) {
                 p.brand = preBuf.brand;
             }
+            String hsSeq = preBuf.buildHandshakeSeq();
+            if (!hsSeq.isEmpty()) {
+                p.handshakeSeq = hsSeq;
+                p.handshakeSeqHash = shortSha256Hex(hsSeq, 8);
+            }
             List<String> c2sCopy;
             synchronized (preBuf.trueC2sChannels) {
                 c2sCopy = new ArrayList<>(preBuf.trueC2sChannels);
@@ -1233,10 +1575,15 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
             recomputeBrandSpoofAndHash(p, c2sCopy);
         }
 
+        if (surgeEnabled && !ip.isEmpty() && p.joins <= 2) {
+            recordSubnetSurge(ip, uuid, now, p);
+        }
+
         activeSessions.put(uuid, sess);
         alertedWatchThisSession.remove(uuid);
         vpnAlertedThisSession.remove(uuid);
         spoofAlertedThisSession.remove(uuid);
+        packAlertedThisSession.remove(uuid);
         shadowMuted.remove(uuid);
 
         synchronized (recentOrder) {
@@ -1263,6 +1610,7 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
             }
             captureClientOptionsSnapshot(player, p);
             probeVoiceChatForOnline(uuid, p);
+            updateLoginBotFlags(player, p, sess);
             evaluateImmediateChecksAfterJoin(player, p);
             store.saveProfileAsync(toStoreRow(p));
             appendForensicsLog("JOIN " + p.lastName
@@ -1271,6 +1619,8 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                     + " brand=" + p.brand
                     + (p.brandSpoofed ? " [spoof]" : "")
                     + " proto=" + p.proto
+                    + " hs=" + (p.handshakeSeq.isEmpty() ? "-" : p.handshakeSeq)
+                    + (p.loginBotFlags.isEmpty() ? "" : " botFlags=" + p.loginBotFlags)
                     + " loc=" + p.locale
                     + " vd=" + p.viewDistance
                     + " skin=0x" + Integer.toHexString(Math.max(0, p.skinParts))
@@ -1436,6 +1786,42 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                         + " totalMs=" + total + " accMs=" + p.packAcceptMs
                         + " dlMs=" + p.packDownloadMs + " applyMs=" + apply);
                 store.saveProfileAsync(toStoreRow(p));
+
+                if (packAnomalyEnabled && apply >= 0L) {
+                    if (apply < packFakeApplyMs) {
+                        addLoginBotFlag(p, "PACK_FAKE_APPLY");
+                        store.saveProfileAsync(toStoreRow(p));
+                        appendForensicsLog("ALERT PACK_FAKE_APPLY " + p.lastName
+                                + " ip=" + p.lastIp + " applyMs=" + apply + " dlMs=" + p.packDownloadMs);
+                        if (!player.isOp() && packAlertedThisSession.add(uuid)) {
+                            plugin.getLogger().warning("[Forensics] Instant resource-pack apply ("
+                                    + apply + " ms) for " + p.lastName);
+                            String title = lang.format("trace.alert.pack-fake-apply", "threshold", packFakeApplyMs);
+                            String detail = lang.format("trace.alert.pack-fake-apply-detail",
+                                    "apply", apply, "dl", p.packDownloadMs);
+                            sendStaffAlert(title, p, detail, null);
+                            dispatchWebhook(
+                                    DiscordWebhookNotifier.AlertType.BOT_HANDSHAKE,
+                                    title,
+                                    p.lastName + " reported impossible resource-pack apply latency.",
+                                    Map.of(
+                                            "Server", serverName,
+                                            "Player", p.lastName,
+                                            "IP", p.lastIp,
+                                            "Apply", apply + " ms",
+                                            "Download", p.packDownloadMs + " ms",
+                                            "Flags", p.loginBotFlags
+                                    ),
+                                    0xE74C3C
+                            );
+                        }
+                    } else if (apply < packFastApplyMs) {
+                        addLoginBotFlag(p, "PACK_FAST_APPLY");
+                        store.saveProfileAsync(toStoreRow(p));
+                        appendForensicsLog("PACK_FAST_APPLY " + p.lastName
+                                + " ip=" + p.lastIp + " applyMs=" + apply + " dlMs=" + p.packDownloadMs);
+                    }
+                }
             }
             default -> {
             }
@@ -1529,6 +1915,7 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         alertedWatchThisSession.remove(uuid);
         vpnAlertedThisSession.remove(uuid);
         spoofAlertedThisSession.remove(uuid);
+        packAlertedThisSession.remove(uuid);
     }
 
     private void detectQuickHandoffOnJoin(Profile joining, ActiveSession sess, long now) {
@@ -1731,14 +2118,26 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         }
         if (freshLog) {
             appendForensicsLog("IP_INTEL " + p.lastName + " ip=" + ip
-                    + " loc=" + IpIntelClassifier.formatLocation(intel.country(), intel.city())
+                    + " loc=" + intel.formatLocationRich()
                     + " asn=" + intel.asn()
                     + " org=" + intel.org()
                     + " class=" + intel.netClass().name()
+                    + (intel.riskScore() >= 0 ? " risk=" + intel.riskScore() : "")
+                    + (!intel.proxyType().isEmpty() ? " ptype=" + intel.proxyType() : "")
                     + " rdns=" + (intel.rdns().isEmpty() ? "-" : intel.rdns()));
         }
+        if (surgeEnabled && p.joins <= 2 && !intel.asn().isEmpty()) {
+            recordAsnSurge(intel.asn(), uuid, System.currentTimeMillis(), p);
+        }
         Player player = Bukkit.getPlayer(uuid);
-        if (player == null || !player.isOnline() || player.isOp()) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        ActiveSession sess = activeSessions.get(uuid);
+        if (sess != null) {
+            checkGeoRttMismatchIfReady(player, p, sess);
+        }
+        if (player.isOp()) {
             return;
         }
 
@@ -1748,16 +2147,19 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         }
         if (alertVpnNewPlayers && intel.isSuspicious() && p.joins <= 3 && vpnAlertedThisSession.add(uuid)) {
             String netDisplay = lang.raw(intel.netClass().i18nKey());
-            String reason = netDisplay
-                    + " · " + IpIntelClassifier.formatLocation(intel.country(), intel.city())
-                    + (intel.asn().isEmpty() ? "" : " · " + intel.asn());
+            String pTypeTag = !intel.proxyType().isEmpty() ? (" [" + intel.proxyType() + "]") : "";
+            String riskTag = intel.riskScore() >= 0 ? lang.format("trace.profile.risk-tag", "risk", intel.riskScore()) : "";
+            String reason = netDisplay + pTypeTag
+                    + " · " + intel.formatLocationRich()
+                    + (intel.asn().isEmpty() ? "" : " · " + intel.asn())
+                    + riskTag;
             appendForensicsLog("ALERT VPN_VPS_JOIN " + p.lastName + " ip=" + ip + " -> " + reason);
             String title = lang.format("trace.alert.vpn-join", "net", netDisplay);
             sendStaffAlert(title, p, reason, null);
             dispatchWebhook(
                     DiscordWebhookNotifier.AlertType.VPN_JOIN,
                     title,
-                    p.lastName + " joined from a VPN/Hosting network.",
+                    p.lastName + " joined from a VPN/proxy/hosting network.",
                     Map.of(
                             "Server", serverName,
                             "Player", p.lastName,
@@ -2260,7 +2662,15 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                 p.linkedEmail,
                 p.activeBan,
                 p.activeBanReason,
-                isWatchedProfile(p)
+                isWatchedProfile(p),
+                p.packApplyMs,
+                p.rttMinMs,
+                p.rttMedMs,
+                p.rttJitterMs,
+                p.rttSamples,
+                p.handshakeSeq,
+                p.handshakeSeqHash,
+                p.loginBotFlags
         );
     }
 
@@ -2465,20 +2875,98 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                     ? "—"
                     : p.lastIp + (ipTotal > 1 ? lang.format("trace.profile.total-ips", "total", ipTotal) : "");
             lines.add(ChatUi.rail(lang.raw("trace.profile.ip-label"), ipSummary, ChatUi.SAND));
+            long nowMs = System.currentTimeMillis();
             if (intel != null) {
-                String netStr = IpIntelClassifier.formatLocation(intel.country(), intel.city())
-                        + " · " + lang.raw(intel.netClass().i18nKey());
+                String pTypeTag = !intel.proxyType().isEmpty() ? (" [" + intel.proxyType() + "]") : "";
+                String riskTag = intel.riskScore() >= 40
+                        ? lang.format("trace.profile.risk-tag", "risk", intel.riskScore()) : "";
+                String netStr = intel.formatLocationRich()
+                        + " · " + lang.raw(intel.netClass().i18nKey()) + pTypeTag + riskTag;
                 TextColor netCol = intel.isSuspicious() ? ChatUi.CORAL
                         : (intel.netClass() == IpIntelClassifier.NetClass.MOBILE_CGNAT ? ChatUi.GOLD : ChatUi.MINT);
-                lines.add(ChatUi.rail(lang.raw("trace.profile.network-label"), netStr, netCol));
+                lines.add(ChatUi.rail(lang.raw("trace.profile.network-label"), trimText(netStr, 44), netCol));
                 String provStr = IpIntelClassifier.formatProvider(intel.asn(), intel.org(), lang.raw("net-class.unknown"));
-                lines.add(ChatUi.rail(lang.raw("trace.profile.provider-label"), trimText(provStr, 38), ChatUi.SAND));
+                int subSurge = (surgeEnabled && !p.lastIp.isEmpty())
+                        ? surgeTracker.getSubnet20Count(IpIntelClassifier.subnet20(p.lastIp), nowMs) : 0;
+                int asnSurge = (surgeEnabled && !intel.asn().isEmpty())
+                        ? surgeTracker.getAsnCount(intel.asn(), nowMs) : 0;
+                String surgeNote = (subSurge >= surgeFreshThreshold)
+                        ? lang.format("trace.profile.surge-subnet-tag", "count", subSurge)
+                        : ((asnSurge >= surgeFreshThreshold)
+                        ? lang.format("trace.profile.surge-asn-tag", "count", asnSurge) : "");
+                lines.add(ChatUi.rail(lang.raw("trace.profile.provider-label"), trimText(provStr + surgeNote, 42),
+                        surgeNote.isEmpty() ? ChatUi.SAND : ChatUi.CORAL));
+            }
+
+            if (p.rttSamples > 0 && p.rttMinMs > 0) {
+                IpIntelClassifier.GeoRttVerdict rttVerdict = getGeoRttVerdict(p.uuid);
+                String rttBase = lang.format("trace.profile.rtt-value",
+                        "min", p.rttMinMs, "med", p.rttMedMs, "jitter", Math.max(0, p.rttJitterMs));
+                if (rttVerdict.status().isMismatch()) {
+                    String hover = lang.raw(rttVerdict.status().i18nKey())
+                            + "\n" + formatGeoRttDetail(rttVerdict, p.rttMinMs);
+                    Component rttComp = Component.text(rttBase + " · ", ChatUi.CORAL)
+                            .append(Component.text(lang.raw("trace.profile.rtt-mismatch-tag"), ChatUi.CORAL))
+                            .hoverEvent(HoverEvent.showText(Component.text(hover, ChatUi.SAND)));
+                    lines.add(ChatUi.rail(lang.raw("trace.profile.rtt-label"), rttComp));
+                } else {
+                    String hoverTxt = rttVerdict.status() == IpIntelClassifier.GeoRttStatus.CONSISTENT
+                            ? lang.format("trace.profile.rtt-consistent-hover",
+                            "detail", formatGeoRttDetail(rttVerdict, p.rttMinMs), "samples", p.rttSamples)
+                            : lang.format("trace.profile.rtt-samples-hover", "samples", p.rttSamples);
+                    Component rttComp = Component.text(rttBase, ChatUi.SAND)
+                            .hoverEvent(HoverEvent.showText(Component.text(hoverTxt, ChatUi.SAND)));
+                    lines.add(ChatUi.rail(lang.raw("trace.profile.rtt-label"), rttComp));
+                }
+            }
+
+            AltCorrelationEngine.TimezoneEstimate tzEst = AltCorrelationEngine.estimateTimezone(v.activeHours());
+            if (tzEst.isAvailable()) {
+                String estStr = lang.format("trace.profile.tz-value",
+                        "offset", IpIntelClassifier.formatUtcOffset(tzEst.utcOffsetHours()),
+                        "conf", tzEst.confidencePct());
+                boolean tzConflict = false;
+                String tzExtra = "";
+                if (intel != null && intel.hasUtcOffset()) {
+                    int ipOff = intel.utcOffsetHours();
+                    int diff = AltCorrelationEngine.circularHourDiff(tzEst.utcOffsetHours(), ipOff);
+                    if (tzEst.isConfident() && diff >= 4) {
+                        tzConflict = true;
+                        tzExtra = lang.format("trace.profile.tz-conflict-suffix",
+                                "offset", IpIntelClassifier.formatUtcOffset(ipOff), "diff", diff);
+                    } else {
+                        tzExtra = lang.format("trace.profile.tz-ip-suffix",
+                                "offset", IpIntelClassifier.formatUtcOffset(ipOff));
+                    }
+                }
+                String sleepHover = lang.format("trace.profile.tz-hover",
+                        "start", String.format(Locale.ROOT, "%02d", tzEst.sleepStartUtc()),
+                        "end", String.format(Locale.ROOT, "%02d", tzEst.sleepEndUtc()),
+                        "slots", tzEst.totalSlots());
+                Component tzComp = Component.text(estStr + tzExtra, tzConflict ? ChatUi.CORAL : ChatUi.SAND)
+                        .hoverEvent(HoverEvent.showText(Component.text(sleepHover, ChatUi.SAND)));
+                lines.add(ChatUi.rail(lang.raw("trace.profile.tz-label"), tzComp));
             }
 
             String clientStr = (p.brand.isEmpty() ? "?" : p.brand)
                     + " · " + lang.format("trace.profile.protocol-tag", "proto", p.proto)
                     + (p.brandSpoofed ? lang.raw("trace.profile.spoofed-tag") : "");
             lines.add(ChatUi.rail(lang.raw("trace.profile.client-label"), clientStr, p.brandSpoofed ? ChatUi.CORAL : ChatUi.SAND));
+            if (!p.handshakeSeqHash.isEmpty() || !p.loginBotFlags.isEmpty()) {
+                String hsLabel = p.handshakeSeqHash.isEmpty() ? "—" : p.handshakeSeqHash;
+                String botNote = p.loginBotFlags.isEmpty() ? "" : (" · " + p.loginBotFlags);
+                TextColor hsCol = (p.loginBotFlags.contains("PACK_FAKE_APPLY") || p.loginBotFlags.contains("NO_BRAND"))
+                        ? ChatUi.CORAL
+                        : (!p.loginBotFlags.isEmpty() ? ChatUi.GOLD : ChatUi.CYAN);
+                StringBuilder hsHover = new StringBuilder(lang.format("trace.profile.handshake-hover-seq",
+                        "seq", p.handshakeSeq.isEmpty() ? lang.raw("common.none") : p.handshakeSeq));
+                if (!p.loginBotFlags.isEmpty()) {
+                    hsHover.append("\n").append(lang.format("trace.profile.handshake-hover-flags", "flags", p.loginBotFlags));
+                }
+                Component hsComp = Component.text(trimText(hsLabel + botNote, 40), hsCol)
+                        .hoverEvent(HoverEvent.showText(Component.text(hsHover.toString(), ChatUi.SAND)));
+                lines.add(ChatUi.rail(lang.raw("trace.profile.handshake-label"), hsComp));
+            }
             if (!p.hostnameRaw.isEmpty()) {
                 lines.add(ChatUi.rail(lang.raw("trace.profile.hostname-label"), trimText(p.hostnameRaw, 38), ChatUi.CYAN));
             }
@@ -2521,7 +3009,11 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                 packStr = lang.format("trace.profile.pack-cache-likely", "ms", p.firstPackDlMs);
                 packCol = ChatUi.GOLD;
             } else if (p.lastPackLoadMs >= 0) {
-                packStr = lang.format("trace.profile.pack-loaded", "load", p.lastPackLoadMs, "dl", p.packDownloadMs);
+                String applyPart = p.packApplyMs >= 0L
+                        ? lang.format("trace.profile.pack-apply-suffix", "apply", p.packApplyMs)
+                        : "";
+                packStr = lang.format("trace.profile.pack-loaded",
+                        "load", p.lastPackLoadMs, "dl", p.packDownloadMs, "apply", applyPart);
             } else {
                 packStr = lang.raw("trace.profile.pack-unrecorded");
                 packCol = ChatUi.MUTED;
@@ -2863,6 +3355,18 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                         Profile pr = profiles.get(v.uuid());
                         yield pr != null && pr.fingerprintHash.equalsIgnoreCase(val);
                     }
+                    case "hs", "handshake" -> !v.handshakeSeqHash().isEmpty()
+                            && (v.handshakeSeqHash().equalsIgnoreCase(val)
+                            || v.handshakeSeq().toLowerCase(Locale.ROOT).contains(val));
+                    case "city", "rdns" -> v.allKnownIps().stream().anyMatch(ip -> {
+                        IpIntelClassifier.IpIntelRecord r = ipIntelCache.get(ip);
+                        if (r == null) {
+                            return false;
+                        }
+                        return r.city().toLowerCase(Locale.ROOT).contains(val)
+                                || r.rdnsCity().toLowerCase(Locale.ROOT).contains(val)
+                                || r.rdns().toLowerCase(Locale.ROOT).contains(val);
+                    });
                     default -> false;
                 };
                 if (match) {
@@ -3004,16 +3508,20 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
         }
         IpIntelClassifier.IpIntelRecord cached = ipIntelCache.get(ip);
         long now = System.currentTimeMillis();
-        if (cached != null && (now - cached.fetchedAt()) < ipIntelTtlMs) {
-            sendIpIntelCard(sender, ip, resolved != null ? resolved.lastName : "", cached);
+        boolean recentlyDeepChecked = (now - ipDeepCheckAttemptedAt.getOrDefault(ip, 0L)) < 10L * 60_000L;
+        if (cached != null
+                && (now - cached.fetchedAt()) < ipIntelTtlMs
+                && (cached.riskScore() >= 0 || recentlyDeepChecked)) {
+            sendIpIntelCard(sender, ip, resolved, cached);
             return;
         }
+        putBounded(ipDeepCheckAttemptedAt, ip, now, 1024);
         sender.sendMessage(Component.text("▸ ", ChatUi.GOLD)
-                .append(lang.text("trace.ip.fetching", ChatUi.SAND, "ip", ip)));
+                .append(lang.text("trace.ip.fetching-deep", ChatUi.SAND, "ip", ip)));
         final Profile profRef = resolved;
         final IpIntelClassifier classifier = this.ipClassifier;
         workerExecutor.execute(() -> {
-            IpIntelClassifier.IpIntelRecord intel = classifier.fetchSync(ip);
+            IpIntelClassifier.IpIntelRecord intel = classifier.fetchSync(ip, true);
             if (intel == null) {
                 deliverLinesSync(sender, List.of(
                         Component.text("✖ ", ChatUi.CORAL)
@@ -3027,36 +3535,86 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
             markCorpusDirty();
             if (plugin.isEnabled()) {
                 Bukkit.getScheduler().runTask(plugin, () ->
-                        sendIpIntelCard(sender, ip, profRef != null ? profRef.lastName : "", intel));
+                        sendIpIntelCard(sender, ip, profRef, intel));
             }
         });
     }
 
-    private void sendIpIntelCard(CommandSender sender, String ip, String playerName, IpIntelClassifier.IpIntelRecord intel) {
-        String sub = playerName != null && !playerName.isEmpty() ? (playerName + " · " + ip) : ip;
+    private void sendIpIntelCard(CommandSender sender, String ip, Profile resolved, IpIntelClassifier.IpIntelRecord intel) {
+        String playerName = resolved != null ? resolved.lastName : "";
+        String sub = !playerName.isEmpty() ? (playerName + " · " + ip) : ip;
+        long now = System.currentTimeMillis();
         sender.sendMessage(ChatUi.header("▋", lang.raw("trace.ip.header-title"), sub));
-        sender.sendMessage(ChatUi.rail(
-                lang.raw("trace.ip.geo-label"),
-                IpIntelClassifier.formatLocation(intel.country(), intel.city()),
-                ChatUi.SAND
-        ));
+
+        String geoBase = intel.formatLocationRich();
+        if (!intel.region().isEmpty()
+                && !geoBase.toLowerCase(Locale.ROOT).contains(intel.region().toLowerCase(Locale.ROOT))) {
+            geoBase = geoBase + ", " + intel.region();
+        }
+        if (intel.hasUtcOffset()) {
+            geoBase = geoBase + " · " + IpIntelClassifier.formatUtcOffset(intel.utcOffsetHours());
+        }
+        sender.sendMessage(ChatUi.rail(lang.raw("trace.ip.geo-label"), trimText(geoBase, 44), ChatUi.SAND));
+
+        String provBase = IpIntelClassifier.formatProvider(intel.asn(), intel.org(), lang.raw("net-class.unknown"));
+        int subSurge = surgeEnabled ? surgeTracker.getSubnet20Count(IpIntelClassifier.subnet20(ip), now) : 0;
+        int asnSurge = (surgeEnabled && !intel.asn().isEmpty()) ? surgeTracker.getAsnCount(intel.asn(), now) : 0;
+        String surgeNote = (subSurge >= surgeFreshThreshold)
+                ? lang.format("trace.profile.surge-subnet-tag", "count", subSurge)
+                : ((asnSurge >= surgeFreshThreshold)
+                ? lang.format("trace.profile.surge-asn-tag", "count", asnSurge) : "");
         sender.sendMessage(ChatUi.rail(
                 lang.raw("trace.ip.provider-label"),
-                trimText(IpIntelClassifier.formatProvider(intel.asn(), intel.org(), lang.raw("net-class.unknown")), 38),
-                ChatUi.GOLD
+                trimText(provBase + surgeNote, 42),
+                surgeNote.isEmpty() ? ChatUi.GOLD : ChatUi.CORAL
         ));
-        sender.sendMessage(ChatUi.rail(
-                lang.raw("trace.ip.rdns-label"),
-                intel.rdns().isEmpty() ? "—" : trimText(intel.rdns(), 38),
-                ChatUi.CYAN
-        ));
+
+        String rdnsText = intel.rdns().isEmpty() ? "—" : trimText(intel.rdns(), 38);
+        if (!intel.rdnsCity().isEmpty()) {
+            Component rdnsComp = Component.text(rdnsText, ChatUi.CYAN)
+                    .hoverEvent(HoverEvent.showText(Component.text(
+                            lang.format("trace.ip.rdns-city-hover", "city", intel.rdnsCity()), ChatUi.SAND)));
+            sender.sendMessage(ChatUi.rail(lang.raw("trace.ip.rdns-label"), rdnsComp));
+        } else {
+            sender.sendMessage(ChatUi.rail(lang.raw("trace.ip.rdns-label"), rdnsText, ChatUi.CYAN));
+        }
+
+        String netLabel = lang.raw(intel.netClass().i18nKey())
+                + (!intel.proxyType().isEmpty() ? (" [" + intel.proxyType() + "]") : "")
+                + (intel.riskScore() >= 0 ? lang.format("trace.ip.risk-full-tag", "risk", intel.riskScore()) : "");
         TextColor clsCol = intel.isSuspicious() ? ChatUi.CORAL
-                : (intel.netClass() == IpIntelClassifier.NetClass.MOBILE_CGNAT ? ChatUi.GOLD : ChatUi.MINT);
-        sender.sendMessage(ChatUi.rail(
-                lang.raw("trace.ip.net-type-label"),
-                lang.raw(intel.netClass().i18nKey()),
-                clsCol
-        ));
+                : ((intel.netClass() == IpIntelClassifier.NetClass.MOBILE_CGNAT || intel.riskScore() >= 40)
+                ? ChatUi.GOLD : ChatUi.MINT);
+        sender.sendMessage(ChatUi.rail(lang.raw("trace.ip.net-type-label"), trimText(netLabel, 44), clsCol));
+
+        if (resolved != null && resolved.rttSamples > 0 && resolved.rttMinMs > 0
+                && (resolved.rttIp.isEmpty() || resolved.rttIp.equals(ip))) {
+            IpIntelClassifier classifier = this.ipClassifier;
+            IpIntelClassifier.GeoRttVerdict verdict = (geoRttEnabled && classifier != null)
+                    ? classifier.evaluateGeoRtt(intel, resolved.rttMinMs, resolved.rttMedMs, resolved.rttJitterMs, resolved.rttSamples)
+                    : IpIntelClassifier.GeoRttVerdict.UNKNOWN;
+            String rttText = lang.format("trace.profile.rtt-value",
+                    "min", resolved.rttMinMs, "med", resolved.rttMedMs, "jitter", Math.max(0, resolved.rttJitterMs));
+            if (verdict.status().isMismatch()) {
+                Component rttComp = Component.text(rttText + " · " + lang.raw("trace.profile.rtt-mismatch-tag"), ChatUi.CORAL)
+                        .hoverEvent(HoverEvent.showText(Component.text(
+                                lang.raw(verdict.status().i18nKey()) + "\n" + formatGeoRttDetail(verdict, resolved.rttMinMs),
+                                ChatUi.SAND)));
+                sender.sendMessage(ChatUi.rail(lang.raw("trace.profile.rtt-label"), rttComp));
+            } else {
+                String suffix = verdict.status() == IpIntelClassifier.GeoRttStatus.CONSISTENT
+                        ? lang.raw("trace.ip.rtt-consistent-suffix") : "";
+                String hover = verdict.status() == IpIntelClassifier.GeoRttStatus.CONSISTENT
+                        ? lang.format("trace.profile.rtt-consistent-hover",
+                        "detail", formatGeoRttDetail(verdict, resolved.rttMinMs), "samples", resolved.rttSamples)
+                        : lang.format("trace.profile.rtt-samples-hover", "samples", resolved.rttSamples);
+                Component rttComp = Component.text(rttText + suffix,
+                                verdict.status() == IpIntelClassifier.GeoRttStatus.CONSISTENT ? ChatUi.MINT : ChatUi.SAND)
+                        .hoverEvent(HoverEvent.showText(Component.text(hover, ChatUi.SAND)));
+                sender.sendMessage(ChatUi.rail(lang.raw("trace.profile.rtt-label"), rttComp));
+            }
+        }
+
         String asnTarget = !intel.asn().isEmpty() ? ("asn:" + intel.asn().toLowerCase(Locale.ROOT)) : ("ip:" + ip);
         sender.sendMessage(ChatUi.actions(
                 ChatUi.pillSuggest(
@@ -3255,7 +3813,7 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                 return List.of("list", "add", "remove").stream().filter(s -> s.startsWith(p)).toList();
             }
             if ("search".equals(sub)) {
-                return List.of("ip:", "subnet:", "asn:", "mod:", "brand:", "host:", "sens:", "hash:")
+                return List.of("ip:", "subnet:", "asn:", "mod:", "brand:", "host:", "sens:", "hash:", "hs:", "city:", "rdns:")
                         .stream().filter(s -> s.startsWith(p)).toList();
             }
             if (Set.of("profile", "info", "alts", "compare", "cmp", "link", "unlink", "ip", "export").contains(sub)) {
@@ -3438,7 +3996,10 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
                 p.firstPackDlMs, p.firstPackSha1, p.firstPackCachedTier,
                 p.packAcceptMs, p.packDownloadMs, p.packApplyMs, p.lastPackLoadMs, p.minPackLoadMs,
                 p.voiceInstalled, p.voiceConnected, p.voiceDisabled,
-                p.loginStartUuid, hoursCopy, p.fingerprintHash, new LinkedHashMap<>(p.ips)
+                p.loginStartUuid, hoursCopy, p.fingerprintHash,
+                p.rttIp, p.rttMinMs, p.rttMedMs, p.rttJitterMs, p.rttSamples,
+                p.handshakeSeq, p.handshakeSeqHash, p.loginBotFlags,
+                new LinkedHashMap<>(p.ips)
         );
     }
 
@@ -3488,8 +4049,236 @@ public final class FingerprintCollector implements Listener, CommandExecutor, Ta
             System.arraycopy(r.activeHours(), 0, p.activeHours, 0, 24);
         }
         p.fingerprintHash = r.fingerprintHash();
+        p.rttIp = r.rttIp();
+        p.rttMinMs = r.rttMinMs();
+        p.rttMedMs = r.rttMedMs();
+        p.rttJitterMs = r.rttJitterMs();
+        p.rttSamples = r.rttSamples();
+        p.handshakeSeq = r.handshakeSeq();
+        p.handshakeSeqHash = r.handshakeSeqHash();
+        p.loginBotFlags = r.loginBotFlags();
         p.ips.putAll(r.ips());
         return p;
+    }
+
+    private void updateLoginBotFlags(Player player, Profile p, ActiveSession sess) {
+        if (player == null || p == null || sess == null) {
+            return;
+        }
+        Set<String> flags = parseCsvFlags(p.loginBotFlags);
+        boolean bedrock = isBedrockClient(player.getUniqueId(), p.brand);
+        if (bedrock) {
+            flags.remove("NO_BRAND");
+            flags.remove("NO_KNOWN_PACKS");
+        } else {
+            if (p.proto >= 763 && p.brand.isEmpty()) {
+                flags.add("NO_BRAND");
+            } else {
+                flags.remove("NO_BRAND");
+            }
+            boolean hasKnownPacks = sess.sawKnownPacks || p.handshakeSeq.contains("KP");
+            // SELECT_KNOWN_PACKS was introduced in MC 1.20.5 (protocol 766); never flag <766 or ViaVersion legacy clients
+            if (p.proto >= 766 && sess.hasPreJoinBuf && !hasKnownPacks) {
+                flags.add("NO_KNOWN_PACKS");
+            } else {
+                flags.remove("NO_KNOWN_PACKS");
+            }
+        }
+        if (p.brandSpoofed) {
+            flags.add("BRAND_SPOOF");
+        } else {
+            flags.remove("BRAND_SPOOF");
+        }
+        p.loginBotFlags = String.join(",", flags);
+
+        if ((flags.contains("NO_BRAND") || flags.contains("NO_KNOWN_PACKS")) && !player.isOp()) {
+            appendForensicsLog("BOT_HANDSHAKE_ANOMALY " + p.lastName
+                    + " ip=" + p.lastIp + " proto=" + p.proto
+                    + " hs=" + (p.handshakeSeq.isEmpty() ? "-" : p.handshakeSeq)
+                    + " flags=" + p.loginBotFlags);
+            if (flags.contains("NO_BRAND") && flags.contains("NO_KNOWN_PACKS") && p.joins <= 2) {
+                String title = lang.raw("trace.alert.bot-handshake");
+                String detail = lang.format("trace.alert.bot-handshake-detail",
+                        "flags", p.loginBotFlags, "proto", p.proto);
+                sendStaffAlert(title, p, detail, null);
+                dispatchWebhook(
+                        DiscordWebhookNotifier.AlertType.BOT_HANDSHAKE,
+                        title,
+                        p.lastName + " joined with an anomalous protocol handshake sequence.",
+                        Map.of(
+                                "Server", serverName,
+                                "Player", p.lastName,
+                                "IP", p.lastIp,
+                                "Protocol", String.valueOf(p.proto),
+                                "Handshake", p.handshakeSeq.isEmpty() ? "—" : p.handshakeSeq,
+                                "Flags", p.loginBotFlags
+                        ),
+                        0xE67E22
+                );
+            }
+        }
+    }
+
+    private static boolean isBedrockClient(UUID uuid, String brand) {
+        if (uuid != null && uuid.getMostSignificantBits() == 0L) {
+            return true;
+        }
+        if (brand != null && !brand.isEmpty()) {
+            String low = brand.toLowerCase(Locale.ROOT);
+            return low.contains("geyser") || low.contains("bedrock");
+        }
+        return false;
+    }
+
+    private static void addLoginBotFlag(Profile p, String flag) {
+        if (p == null || flag == null || flag.isBlank()) {
+            return;
+        }
+        Set<String> flags = parseCsvFlags(p.loginBotFlags);
+        if (flags.size() < 12 && flags.add(flag.trim())) {
+            p.loginBotFlags = String.join(",", flags);
+        }
+    }
+
+    private static Set<String> parseCsvFlags(String raw) {
+        Set<String> flags = new LinkedHashSet<>();
+        if (raw != null && !raw.isBlank()) {
+            for (String token : raw.split(",")) {
+                String t = token.trim();
+                if (!t.isEmpty()) {
+                    flags.add(t);
+                }
+            }
+        }
+        return flags;
+    }
+
+    private void checkGeoRttMismatchIfReady(Player player, Profile p, ActiveSession sess) {
+        if (!geoRttEnabled || player == null || p == null || sess == null || sess.rttMismatchAlerted) {
+            return;
+        }
+        if (p.rttSamples < 5 || p.rttMinMs <= 0 || p.lastIp.isEmpty()) {
+            return;
+        }
+        IpIntelClassifier.IpIntelRecord intel = ipIntelCache.get(p.lastIp);
+        IpIntelClassifier classifier = this.ipClassifier;
+        if (intel == null || !intel.hasGeoCoords() || classifier == null || !classifier.hasServerCoords()) {
+            return;
+        }
+        IpIntelClassifier.GeoRttVerdict verdict = classifier.evaluateGeoRtt(
+                intel, p.rttMinMs, p.rttMedMs, p.rttJitterMs, p.rttSamples
+        );
+        if (verdict.status().isMismatch()) {
+            sess.rttMismatchAlerted = true;
+            String detailLocalized = formatGeoRttDetail(verdict, p.rttMinMs);
+            appendForensicsLog("GEO_RTT_MISMATCH " + p.lastName
+                    + " ip=" + p.lastIp
+                    + " status=" + verdict.status().name()
+                    + " minMs=" + p.rttMinMs + " medMs=" + p.rttMedMs
+                    + " jitter=" + p.rttJitterMs + " n=" + p.rttSamples
+                    + " detail=" + verdict.detail());
+            if (!player.isOp() && p.joins <= 3 && !intel.isSuspicious()) {
+                String title = lang.raw("trace.alert.geo-rtt-mismatch");
+                sendStaffAlert(title, p, detailLocalized, null);
+                dispatchWebhook(
+                        DiscordWebhookNotifier.AlertType.GEO_RTT_MISMATCH,
+                        title,
+                        p.lastName + " showed a physical GeoIP vs RTT inconsistency.",
+                        Map.of(
+                                "Server", serverName,
+                                "Player", p.lastName,
+                                "IP", p.lastIp,
+                                "Location", intel.formatLocationRich(),
+                                "RTT", "min " + p.rttMinMs + " / med " + p.rttMedMs + " ms (±" + Math.max(0, p.rttJitterMs) + ")",
+                                "Status", verdict.status().name() + " · " + verdict.detail()
+                        ),
+                        0xE67E22
+                );
+            }
+        }
+    }
+
+    private void recordSubnetSurge(String ip, UUID uuid, long now, Profile p) {
+        String sub20 = IpIntelClassifier.subnet20(ip);
+        if (sub20.isEmpty()) {
+            return;
+        }
+        NetworkSurgeTracker.SurgeResult res = surgeTracker.recordSubnet20Hit(sub20, uuid, now);
+        if (res.newlyTriggered()) {
+            handleNetworkSurgeTriggered("SUBNET_SURGE", sub20, res.activeCount(), p);
+        }
+    }
+
+    private void recordAsnSurge(String asn, UUID uuid, long now, Profile p) {
+        String normAsn = AsnRules.normalizeAsn(asn);
+        if (normAsn.isEmpty()) {
+            return;
+        }
+        NetworkSurgeTracker.SurgeResult res = surgeTracker.recordAsnHit(normAsn, uuid, now);
+        if (res.newlyTriggered()) {
+            handleNetworkSurgeTriggered("ASN_SURGE", normAsn, res.activeCount(), p);
+        }
+    }
+
+    private void handleNetworkSurgeTriggered(String logTag, String key, int count, Profile p) {
+        String triggerName = p != null ? p.lastName : "unknown";
+        String triggerIp = p != null ? p.lastIp : "";
+        appendForensicsLog("ALERT " + logTag + " key=" + key
+                + " freshCount=" + count + " windowMin=" + surgeWindowMinutes
+                + " trigger=" + triggerName + " ip=" + triggerIp);
+        plugin.getLogger().warning("[Forensics] " + logTag + " " + key
+                + ": " + count + " fresh accounts in " + surgeWindowMinutes + " min (latest: " + triggerName + ")");
+        if (p != null) {
+            String title = "ASN_SURGE".equals(logTag)
+                    ? lang.format("trace.alert.network-surge-asn", "key", key)
+                    : lang.format("trace.alert.network-surge-subnet", "key", key);
+            String detail = lang.format("trace.alert.network-surge-detail",
+                    "count", count, "minutes", surgeWindowMinutes);
+            sendStaffAlert(title, p, detail, null);
+            dispatchWebhook(
+                    DiscordWebhookNotifier.AlertType.NETWORK_SURGE,
+                    title,
+                    count + " unique fresh accounts joined from " + key + " within " + surgeWindowMinutes + " minutes.",
+                    Map.of(
+                            "Server", serverName,
+                            "Network", key,
+                            "Type", logTag,
+                            "Fresh Accounts", String.valueOf(count),
+                            "Latest Player", triggerName + (triggerIp.isEmpty() ? "" : " (" + triggerIp + ")")
+                    ),
+                    0xE74C3C
+            );
+        }
+    }
+
+    private String formatGeoRttDetail(IpIntelClassifier.GeoRttVerdict verdict, int minRttMs) {
+        return switch (verdict.status()) {
+            case IMPOSSIBLE_FAST -> lang.format("trace.geo-rtt.detail-impossible-fast",
+                    "min", minRttMs, "dist", verdict.distanceKm(), "expMin", verdict.expectedMinMs());
+            case HIGH_OVERHEAD -> lang.format("trace.geo-rtt.detail-high-overhead",
+                    "min", minRttMs, "dist", verdict.distanceKm(), "expMax", verdict.expectedMaxDirectMs());
+            case CONSISTENT -> lang.format("trace.geo-rtt.detail-consistent",
+                    "dist", verdict.distanceKm(), "expMin", verdict.expectedMinMs(), "expMax", verdict.expectedMaxDirectMs());
+            case UNKNOWN -> "";
+        };
+    }
+
+    private static String shortSha256Hex(String input, int hexLen) {
+        if (input == null || input.isEmpty()) {
+            return "";
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
+            int bytes = Math.min(digest.length, (hexLen + 1) / 2);
+            StringBuilder sb = new StringBuilder(bytes * 2);
+            for (int i = 0; i < bytes; i++) {
+                sb.append(String.format(Locale.ROOT, "%02x", digest[i]));
+            }
+            return sb.length() > hexLen ? sb.substring(0, hexLen) : sb.toString();
+        } catch (Exception ex) {
+            String h = Integer.toHexString(input.hashCode());
+            return h.length() > hexLen ? h.substring(0, hexLen) : h;
+        }
     }
 
     private static Set<String> snapshotSet(Set<String> set) {

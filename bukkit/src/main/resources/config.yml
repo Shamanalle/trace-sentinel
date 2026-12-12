@@ -34,6 +34,18 @@ forensics:
   collect-mouse-sensitivity: true
   # Track server resource-pack acceptance/download timings for PC cache detection
   collect-resource-pack-cache: true
+  # Detect impossibly fast or spoofed resource-pack unpack/apply timings (bot clients)
+  pack-anomaly:
+    enabled: true
+    # Apply time (ms) below this threshold flags spoofed/instant unpack (PACK_FAKE_APPLY)
+    fake-apply-ms: 10
+    # Apply time (ms) below this threshold flags abnormally fast unpack (PACK_FAST_APPLY)
+    fast-apply-ms: 35
+  # Track 30-minute bursts of fresh account joins per /20 subnet and ASN
+  surge:
+    enabled: true
+    window-minutes: 30
+    fresh-joins-threshold: 4
   # IANA timezone used in forensics.log timestamps (e.g. "UTC", "Europe/Berlin", "America/New_York")
   log-timezone: "UTC"
   # Subdirectory inside plugins/TraceSentinel/ where /trace export writes JSON/Markdown dossiers
@@ -52,6 +64,23 @@ ip-intel:
   # Optional custom ASN/rDNS rules file inside plugins/TraceSentinel/
   # Leave as "asn-rules.yml" to extend or override the bundled global ruleset.
   custom-asn-rules-file: "asn-rules.yml"
+  # Optional custom global rDNS branch-city parser ruleset inside plugins/TraceSentinel/
+  custom-rdns-cities-file: "rdns-cities.yml"
+  # Physical GeoIP <-> RTT latency verification (detects hidden VPN tunnels & geo drift)
+  geo-rtt:
+    enabled: true
+    # "auto" detects server node coordinates once asynchronously at startup via ip-api.com;
+    # set to "manual" when behind a reverse proxy (TCPShield / Velocity) and set server-lat / server-lon.
+    server-location: "auto"
+    server-lat: 0.0
+    server-lon: 0.0
+  # Quota-governed residential proxy / Tor / hidden VPN detector (proxycheck.io v2)
+  proxycheck:
+    enabled: true
+    # Optional proxycheck.io v2 API key (leave empty to use the free daily tier)
+    api-key: ""
+    daily-limit-free: 85
+    daily-limit-keyed: 900
 
 # Asynchronous Discord webhook alerts (with HTTP 429 retry-after handling)
 discord-webhook:
@@ -64,6 +93,9 @@ discord-webhook:
   notify-brand-spoof: true
   notify-watchlist: true
   notify-raid-activated: true
+  notify-geo-rtt-mismatch: true
+  notify-network-surge: true
+  notify-bot-handshake: true
 
 # Multi-layer bot-raid and cross-account spam defense (/antiraid)
 anti-raid:

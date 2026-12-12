@@ -16,6 +16,7 @@ import com.kasper.tracesentinel.bukkit.i18n.LangManager;
 import com.kasper.tracesentinel.common.correlation.AltCorrelationEngine;
 import com.kasper.tracesentinel.common.ip.AsnRules;
 import com.kasper.tracesentinel.common.ip.IpIntelClassifier;
+import com.kasper.tracesentinel.common.ip.RdnsCityRules;
 import com.kasper.tracesentinel.common.report.DossierExporter;
 import com.kasper.tracesentinel.common.webhook.DiscordWebhookNotifier;
 import java.io.InputStream;
@@ -58,6 +59,7 @@ public final class TraceSentinelPlugin extends JavaPlugin implements TraceSentin
     public void onEnable() {
         saveDefaultConfig();
         extractDefaultAsnRules();
+        extractDefaultRdnsCityRules();
 
         this.langManager = new LangManager(this);
         this.webhookNotifier = createWebhookNotifier();
@@ -188,6 +190,7 @@ public final class TraceSentinelPlugin extends JavaPlugin implements TraceSentin
     public void reloadAll() {
         reloadConfig();
         extractDefaultAsnRules();
+        extractDefaultRdnsCityRules();
         langManager.reload(getConfig().getString("language", LangManager.DEFAULT_LOCALE));
         reconfigureWebhookNotifier();
         if (fingerprintCollector != null) {
@@ -211,20 +214,28 @@ public final class TraceSentinelPlugin extends JavaPlugin implements TraceSentin
     }
 
     private void extractDefaultAsnRules() {
+        extractBundledResource(AsnRules.class, "/asn-rules.yml", "asn-rules.yml");
+    }
+
+    private void extractDefaultRdnsCityRules() {
+        extractBundledResource(RdnsCityRules.class, "/rdns-cities.yml", "rdns-cities.yml");
+    }
+
+    private void extractBundledResource(Class<?> anchor, String resourcePath, String fileName) {
         Path dataDir = getDataFolder().toPath();
-        Path target = dataDir.resolve("asn-rules.yml");
+        Path target = dataDir.resolve(fileName);
         if (Files.exists(target)) {
             return;
         }
         try {
             Files.createDirectories(dataDir);
-            try (InputStream in = AsnRules.class.getResourceAsStream("/asn-rules.yml")) {
+            try (InputStream in = anchor.getResourceAsStream(resourcePath)) {
                 if (in != null) {
                     Files.copy(in, target);
                 }
             }
         } catch (Throwable ex) {
-            getLogger().warning("[Config] Could not extract default asn-rules.yml: " + ex.getMessage());
+            getLogger().warning("[Config] Could not extract default " + fileName + ": " + ex.getMessage());
         }
     }
 
@@ -268,6 +279,15 @@ public final class TraceSentinelPlugin extends JavaPlugin implements TraceSentin
         }
         if (cfg.getBoolean("discord-webhook.notify-raid-activated", true)) {
             types.add(DiscordWebhookNotifier.AlertType.RAID_ACTIVATED);
+        }
+        if (cfg.getBoolean("discord-webhook.notify-geo-rtt-mismatch", true)) {
+            types.add(DiscordWebhookNotifier.AlertType.GEO_RTT_MISMATCH);
+        }
+        if (cfg.getBoolean("discord-webhook.notify-network-surge", true)) {
+            types.add(DiscordWebhookNotifier.AlertType.NETWORK_SURGE);
+        }
+        if (cfg.getBoolean("discord-webhook.notify-bot-handshake", true)) {
+            types.add(DiscordWebhookNotifier.AlertType.BOT_HANDSHAKE);
         }
         return types;
     }
@@ -344,5 +364,39 @@ public final class TraceSentinelPlugin extends JavaPlugin implements TraceSentin
     @Override
     public int getProfileCount() {
         return fingerprintCollector != null ? fingerprintCollector.getProfileCount() : 0;
+    }
+
+    @Override
+    public IpIntelClassifier.GeoRttVerdict getGeoRttVerdict(UUID uuid) {
+        return fingerprintCollector != null
+                ? fingerprintCollector.getGeoRttVerdict(uuid)
+                : IpIntelClassifier.GeoRttVerdict.UNKNOWN;
+    }
+
+    @Override
+    public AltCorrelationEngine.TimezoneEstimate getEstimatedTimezone(UUID uuid) {
+        return fingerprintCollector != null
+                ? fingerprintCollector.getEstimatedTimezone(uuid)
+                : AltCorrelationEngine.TimezoneEstimate.UNKNOWN;
+    }
+
+    @Override
+    public Optional<String> getHandshakeHash(UUID uuid) {
+        return fingerprintCollector != null ? fingerprintCollector.getHandshakeHash(uuid) : Optional.empty();
+    }
+
+    @Override
+    public Set<String> getLoginAnomalyFlags(UUID uuid) {
+        return fingerprintCollector != null ? fingerprintCollector.getLoginAnomalyFlags(uuid) : Set.of();
+    }
+
+    @Override
+    public int getSubnet20SurgeCount(String ip) {
+        return fingerprintCollector != null ? fingerprintCollector.getSubnet20SurgeCount(ip) : 0;
+    }
+
+    @Override
+    public int getAsnSurgeCount(String asn) {
+        return fingerprintCollector != null ? fingerprintCollector.getAsnSurgeCount(asn) : 0;
     }
 }

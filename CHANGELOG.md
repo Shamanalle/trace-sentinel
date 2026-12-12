@@ -5,6 +5,26 @@ each version is in English, then in Russian.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+
+### English
+
+#### Added
+- **Ping vs. distance checks and global reverse-DNS city detection.** `/trace <player>` and `/trace ip <target>` now measure baseline ping stability and compare it against network distance to flag hidden tunnels while ignoring noisy Wi-Fi or mobile lag. Residential provider cities are read directly from reverse DNS worldwide, and server coordinates can be detected automatically at startup or configured manually in `config.yml` when running behind a proxy.
+- **Residential proxy detection and network surge alerts.** `/trace ip <target>` now performs a deeper proxy lookup to spot residential proxies and compromised relays without flagging clean home connections. Staff also receive an alert when a wave of newly joined accounts arrives from the same subnet or provider.
+- **Activity timezone estimation.** Player cards now estimate an account's likely timezone from play-hour patterns, highlight major conflicts against the network timezone, and factor rare server timezones into alt matching regardless of your server's region.
+- **Login packet order and resource-pack load checks.** Detects unusual bot login sequences and impossibly fast spoofed resource-pack loads (safely ignoring older game versions and Bedrock players), and adds `hs:`, `handshake:`, `city:`, and `rdns:` filters to `/trace search`.
+- **Expanded reports, webhooks, placeholders, and automatic database upgrade.** Exported JSON and Markdown player reports now include latency, timezone, login sequence, and proxy risk details; three new Discord alert toggles and nine new PlaceholderAPI placeholders are available; existing databases upgrade automatically on startup with no data loss.
+
+### Русский
+
+#### Добавлено
+- **Сверка пинга с расстоянием и глобальное определение города по обратному DNS.** Команды `/trace <ник>` и `/trace ip <цель>` теперь измеряют стабильный пинг игрока и сверяют его с географическим расстоянием до сервера, выявляя скрытые туннели без ложных срабатываний на нестабильном Wi-Fi или мобильной сети. Город филиала провайдера определяется по обратному DNS для операторов по всему миру, а координаты узла сервера определяются автоматически при запуске или задаются вручную в `config.yml` для серверов за прокси.
+- **Определение резидентных прокси и тревоги о всплесках сетей.** Команда `/trace ip <цель>` выполняет углублённую проверку на резидентные прокси и скомпрометированные узлы без ложных меток на обычных домашних адресах. Администрация также получает уведомление при наплыве новых аккаунтов из одной подсети или от одного провайдера.
+- **Автоматическая оценка часового пояса активности.** Карточка игрока оценивает вероятный часовой пояс по суточному графику игры, подсвечивает серьёзное расхождение с поясом IP и учитывает редкие для сервера пояса при поиске твинков в любом регионе мира.
+- **Проверка порядка пакетов входа и распаковки ресурспака.** Фиксирует аномальные последовательности входа ботов и фиктивную мгновенную загрузку ресурспака (безопасно для старых версий игры и Bedrock-клиентов), а в `/trace search` добавлены фильтры `hs:`, `handshake:`, `city:` и `rdns:`.
+- **Обновлённые отчёты, Discord-уведомления, плейсхолдеры и бесшовное обновление базы.** Экспорт досье в JSON и Markdown дополнен новыми сетевыми и протокольными данными, добавлены три переключателя уведомлений Discord и девять новых плейсхолдеров PlaceholderAPI, а существующая база данных обновляется автоматически при запуске без потери записей.
+
 ## [1.0.0] - 2026-12-05
 
 ### English

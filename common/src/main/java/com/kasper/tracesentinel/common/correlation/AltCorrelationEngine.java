@@ -158,6 +158,33 @@ public final class AltCorrelationEngine {
     ) {
     }
 
+    public record TimezoneEstimate(
+            int utcOffsetHours,
+            int confidencePct,
+            int totalSlots,
+            int sleepStartUtc,
+            int sleepEndUtc
+    ) {
+        public static final TimezoneEstimate UNKNOWN = new TimezoneEstimate(
+                IpIntelClassifier.UNKNOWN_UTC_OFFSET, 0, 0, -1, -1
+        );
+
+        public boolean isAvailable() {
+            return utcOffsetHours != IpIntelClassifier.UNKNOWN_UTC_OFFSET && totalSlots >= 24;
+        }
+
+        public boolean isConfident() {
+            return isAvailable() && confidencePct >= 50;
+        }
+    }
+
+    /** Diurnal activity template by local hour 0..23 (sleep 02-08, evening peak 17-23). */
+    private static final double[] LOCAL_ACTIVITY_TEMPLATE = {
+            0.35, 0.15, 0.03, 0.02, 0.02, 0.02, 0.03, 0.06,
+            0.14, 0.28, 0.42, 0.55, 0.60, 0.62, 0.70, 0.78,
+            0.88, 0.96, 1.00, 1.00, 1.00, 0.96, 0.88, 0.65
+    };
+
     /** Immutable profile snapshot for fast, thread-safe correlation. */
     public record ProfileView(
             UUID uuid,
@@ -204,7 +231,15 @@ public final class AltCorrelationEngine {
             String linkedEmail,
             boolean activeBan,
             String activeBanReason,
-            boolean watched
+            boolean watched,
+            long packApplyMs,
+            int rttMinMs,
+            int rttMedMs,
+            int rttJitterMs,
+            int rttSamples,
+            String handshakeSeq,
+            String handshakeSeqHash,
+            String loginBotFlags
     ) {
         public ProfileView {
             lastName = lastName == null ? "" : lastName;
@@ -228,6 +263,72 @@ public final class AltCorrelationEngine {
             linkedDiscordId = linkedDiscordId == null ? "" : linkedDiscordId;
             linkedEmail = linkedEmail == null ? "" : linkedEmail;
             activeBanReason = activeBanReason == null ? "" : activeBanReason;
+            handshakeSeq = handshakeSeq == null ? "" : handshakeSeq;
+            handshakeSeqHash = handshakeSeqHash == null ? "" : handshakeSeqHash;
+            loginBotFlags = loginBotFlags == null ? "" : loginBotFlags;
+        }
+
+        /** Backward-compatible v1.0.0 45-argument constructor. */
+        public ProfileView(
+                UUID uuid,
+                String lastName,
+                Set<String> names,
+                long firstSeen,
+                long lastSeen,
+                int joins,
+                long accountCreatedAt,
+                String lastIp,
+                Map<String, IpUsage> ips,
+                Set<String> externalIps,
+                String brand,
+                boolean brandSpoofed,
+                int proto,
+                String hostnameRaw,
+                String hostnameNorm,
+                Set<String> sessionModNamespaces,
+                Set<String> lifetimeModNamespaces,
+                String locale,
+                int viewDistance,
+                int skinParts,
+                String mainHand,
+                String particleVisibility,
+                String chatVisibility,
+                boolean chatColors,
+                boolean textFiltering,
+                boolean allowsListing,
+                int sensModePct,
+                double sensRaw,
+                double sensConf,
+                int sensSamples,
+                int sensStableSessions,
+                long firstPackDlMs,
+                String firstPackCachedTier,
+                long lastPackLoadMs,
+                boolean voiceInstalled,
+                boolean voiceConnected,
+                boolean voiceDisabled,
+                String loginStartUuid,
+                int[] activeHours,
+                String linkedTelegram,
+                String linkedDiscordId,
+                String linkedEmail,
+                boolean activeBan,
+                String activeBanReason,
+                boolean watched
+        ) {
+            this(
+                    uuid, lastName, names, firstSeen, lastSeen, joins, accountCreatedAt,
+                    lastIp, ips, externalIps, brand, brandSpoofed, proto,
+                    hostnameRaw, hostnameNorm, sessionModNamespaces, lifetimeModNamespaces,
+                    locale, viewDistance, skinParts, mainHand, particleVisibility,
+                    chatVisibility, chatColors, textFiltering, allowsListing,
+                    sensModePct, sensRaw, sensConf, sensSamples, sensStableSessions,
+                    firstPackDlMs, firstPackCachedTier, lastPackLoadMs,
+                    voiceInstalled, voiceConnected, voiceDisabled, loginStartUuid,
+                    activeHours, linkedTelegram, linkedDiscordId, linkedEmail,
+                    activeBan, activeBanReason, watched,
+                    -1L, -1, -1, -1, 0, "", "", ""
+            );
         }
 
         public Set<String> allKnownIps() {
@@ -257,6 +358,9 @@ public final class AltCorrelationEngine {
         public final Map<Integer, Integer> skinDf;
         public final Map<String, Integer> particleDf;
         public final Map<Integer, Integer> sensDf;
+        public final Map<String, Integer> handshakeSeqDf;
+        public final Map<Integer, Integer> timezoneDf;
+        public final int totalTimezoneProfiles;
         public final Map<String, IpIntelClassifier.IpIntelRecord> ipIntel;
 
         private CorpusStats(
@@ -271,6 +375,9 @@ public final class AltCorrelationEngine {
                 Map<Integer, Integer> skinDf,
                 Map<String, Integer> particleDf,
                 Map<Integer, Integer> sensDf,
+                Map<String, Integer> handshakeSeqDf,
+                Map<Integer, Integer> timezoneDf,
+                int totalTimezoneProfiles,
                 Map<String, IpIntelClassifier.IpIntelRecord> ipIntel
         ) {
             this.totalProfiles = Math.max(1, totalProfiles);
@@ -284,6 +391,9 @@ public final class AltCorrelationEngine {
             this.skinDf = skinDf;
             this.particleDf = particleDf;
             this.sensDf = sensDf;
+            this.handshakeSeqDf = handshakeSeqDf;
+            this.timezoneDf = timezoneDf;
+            this.totalTimezoneProfiles = Math.max(0, totalTimezoneProfiles);
             this.ipIntel = ipIntel;
         }
 
@@ -301,8 +411,11 @@ public final class AltCorrelationEngine {
             Map<Integer, Integer> skinDf = new HashMap<>();
             Map<String, Integer> partDf = new HashMap<>();
             Map<Integer, Integer> sensDf = new HashMap<>();
+            Map<String, Integer> hsDf = new HashMap<>();
+            Map<Integer, Integer> tzDf = new HashMap<>();
 
             int n = 0;
+            int tzTotal = 0;
             for (ProfileView p : profiles) {
                 n++;
                 for (String ip : p.allKnownIps()) {
@@ -335,9 +448,18 @@ public final class AltCorrelationEngine {
                 if (p.sensModePct() >= 0) {
                     sensDf.merge(p.sensModePct(), 1, Integer::sum);
                 }
+                if (!p.handshakeSeq().isEmpty()) {
+                    hsDf.merge(p.handshakeSeq(), 1, Integer::sum);
+                }
+                TimezoneEstimate tz = estimateTimezone(p.activeHours());
+                if (tz.isConfident()) {
+                    tzDf.merge(tz.utcOffsetHours(), 1, Integer::sum);
+                    tzTotal++;
+                }
             }
             return new CorpusStats(
                     n, ipCnt, modDf, brandDf, protoDf, hostDf, locDf, vdDf, skinDf, partDf, sensDf,
+                    hsDf, tzDf, tzTotal,
                     ipIntel != null ? ipIntel : Map.of()
             );
         }
@@ -351,6 +473,36 @@ public final class AltCorrelationEngine {
             }
             double idf = Math.log(1.0 / freq) / Math.log(2.0);
             return Math.max(0.05, Math.min(1.0, idf / 3.8));
+        }
+
+        /**
+         * Returns {@code true} when {@code utcOffsetHours} represents the server's dominant regional
+         * timezone (&gt;= 35% of confident timezone profiles once at least 10 profiles have estimates).
+         */
+        public boolean isDominantTimezone(int utcOffsetHours) {
+            if (totalTimezoneProfiles < 10) {
+                return false;
+            }
+            int df = timezoneDf.getOrDefault(utcOffsetHours, 0);
+            return ((double) df / totalTimezoneProfiles) >= 0.35;
+        }
+
+        /**
+         * Adaptive IDF rarity in [0.0, 1.0] for an estimated activity timezone across the server corpus.
+         * Returns {@code 0.0} for the server's dominant local timezone regardless of server region.
+         */
+        public double timezoneRarityFactor(int utcOffsetHours) {
+            if (isDominantTimezone(utcOffsetHours)) {
+                return 0.0;
+            }
+            int df = timezoneDf.getOrDefault(utcOffsetHours, 1);
+            double effectiveN = Math.max(20.0, totalTimezoneProfiles);
+            double freq = (Math.max(1, df) + 0.5) / (effectiveN + 1.0);
+            if (freq >= 0.80) {
+                return 0.0;
+            }
+            double idf = Math.log(1.0 / freq) / Math.log(2.0);
+            return Math.max(0.0, Math.min(1.0, idf / 3.8));
         }
 
         public double modIdf(String modNs) {
@@ -533,6 +685,7 @@ public final class AltCorrelationEngine {
                     case RESIDENTIAL_DEDICATED -> 42;
                     case RESIDENTIAL_DYNAMIC -> 30;
                     case MOBILE_CGNAT -> 12;
+                    case RESIDENTIAL_PROXY -> 10;
                     case VPN_HOSTING -> 10;
                     case UNKNOWN -> 26;
                 };
@@ -813,6 +966,24 @@ public final class AltCorrelationEngine {
                     "One has VoiceChat installed and the other does not", -3));
         }
 
+        // 3g. Login packet sequence signature (CONFIGURATION phase order, IDF-weighted)
+        if (!a.handshakeSeq().isEmpty() && !b.handshakeSeq().isEmpty()) {
+            if (a.handshakeSeq().equals(b.handshakeSeq())) {
+                int df = corpus.handshakeSeqDf.getOrDefault(a.handshakeSeq(), 1);
+                int pts = (int) Math.round(8.0 * corpus.rarityFactor(df));
+                if (pts >= 3) {
+                    clientScore += pts;
+                    String label = !a.handshakeSeqHash().isEmpty() ? a.handshakeSeqHash() : a.handshakeSeq();
+                    pros.add(new EvidenceItem("HANDSHAKE_SEQ_MATCH", "Handshake",
+                            "Rare login packet sequence (" + label + ")", pts));
+                }
+            } else if (a.proto() > 0 && a.proto() == b.proto()) {
+                score -= 3;
+                contras.add(new EvidenceItem("HANDSHAKE_SEQ_DIFF", "Handshake",
+                        "Different login packet order on same protocol", -3));
+            }
+        }
+
         score += clientScore;
 
         // 4. Mouse sensitivity biometrics (only when confident and sufficiently sampled)
@@ -878,13 +1049,71 @@ public final class AltCorrelationEngine {
         }
 
         double hoursCos = activeHoursCosine(a.activeHours(), b.activeHours());
+        boolean penalizedHours = false;
         if (hoursCos >= 0.0) {
             if (hoursCos < 0.15) {
                 score -= 6;
+                penalizedHours = true;
                 contras.add(new EvidenceItem("ACTIVE_HOURS_DIFF", "Timezone", "Divergent active play hours", -6));
             } else if (hoursCos >= 0.80 && hasTechnicalCorroboration) {
                 tempScore += 3;
                 pros.add(new EvidenceItem("ACTIVE_HOURS_MATCH", "Activity", "Matching active play hours", 3));
+            }
+        }
+
+        // Diurnal timezone correlation with adaptive corpus IDF rarity (geography-agnostic)
+        TimezoneEstimate tzA = estimateTimezone(a.activeHours());
+        TimezoneEstimate tzB = estimateTimezone(b.activeHours());
+        if (tzA.isConfident() && tzB.isConfident()) {
+            int tzDiff = circularHourDiff(tzA.utcOffsetHours(), tzB.utcOffsetHours());
+            if (tzDiff >= 5 && !penalizedHours) {
+                score -= 5;
+                contras.add(new EvidenceItem("TIMEZONE_DIFF", "Timezone",
+                        "Different activity timezones (~" + IpIntelClassifier.formatUtcOffset(tzA.utcOffsetHours())
+                                + " vs ~" + IpIntelClassifier.formatUtcOffset(tzB.utcOffsetHours()) + ")", -5));
+            } else if (tzDiff <= 1 && hasTechnicalCorroboration) {
+                double rarity = Math.min(
+                        corpus.timezoneRarityFactor(tzA.utcOffsetHours()),
+                        corpus.timezoneRarityFactor(tzB.utcOffsetHours())
+                );
+                int tzPts = (int) Math.round(6.0 * rarity);
+                if (tzPts >= 2) {
+                    tempScore += tzPts;
+                    pros.add(new EvidenceItem("TIMEZONE_RARE_MATCH", "Timezone",
+                            "Shared rare activity timezone (~" + IpIntelClassifier.formatUtcOffset(tzA.utcOffsetHours()) + ")",
+                            tzPts));
+                }
+            }
+        }
+
+        // Baseline latency (RTT) profile similarity / divergence
+        if (a.rttSamples() >= 5 && b.rttSamples() >= 5 && a.rttMinMs() > 0 && b.rttMinMs() > 0) {
+            int rttDiff = Math.abs(a.rttMinMs() - b.rttMinMs());
+            if (rttDiff <= 5 && a.rttMinMs() >= 15 && hasTechnicalCorroboration) {
+                tempScore += 3;
+                pros.add(new EvidenceItem("RTT_SIMILAR", "Latency (RTT)",
+                        "Similar baseline RTT (min " + a.rttMinMs() + " / " + b.rttMinMs() + " ms)", 3));
+            } else if (rttDiff >= 65 && !hasAnySharedOrVpnIp(a, corpus) && !hasAnySharedOrVpnIp(b, corpus)) {
+                score -= 4;
+                contras.add(new EvidenceItem("RTT_DIVERGENT", "Latency (RTT)",
+                        "Strongly divergent baseline RTT (" + a.rttMinMs() + " vs " + b.rttMinMs() + " ms)", -4));
+            }
+        }
+
+        // Resource pack local unpack speed (CPU / disk hardware fingerprint)
+        if (a.packApplyMs() >= 80L && a.packApplyMs() <= 20_000L
+                && b.packApplyMs() >= 80L && b.packApplyMs() <= 20_000L) {
+            double hi = Math.max(a.packApplyMs(), b.packApplyMs());
+            double lo = Math.min(a.packApplyMs(), b.packApplyMs());
+            double ratio = hi / lo;
+            if (ratio <= 1.18 && hasTechnicalCorroboration) {
+                tempScore += 3;
+                pros.add(new EvidenceItem("PACK_APPLY_SIMILAR", "PC (Pack Apply)",
+                        "Similar resource-pack apply speed (" + a.packApplyMs() + " / " + b.packApplyMs() + " ms)", 3));
+            } else if (ratio >= 4.5 && a.joins() >= 2 && b.joins() >= 2) {
+                score -= 3;
+                contras.add(new EvidenceItem("PACK_APPLY_DIFF", "PC (Pack Apply)",
+                        "Strongly different unpack speed (" + a.packApplyMs() + " vs " + b.packApplyMs() + " ms)", -3));
             }
         }
         score += tempScore;
@@ -1049,16 +1278,18 @@ public final class AltCorrelationEngine {
             return new GeoEvaluation("GEO_DIFF_COUNTRY", -20,
                     "Clean residential ISPs in different countries (" + ia.country() + " vs " + ib.country() + ")");
         }
-        if (!ia.city().isEmpty() && !ib.city().isEmpty()) {
-            if (ia.city().equalsIgnoreCase(ib.city())) {
+        String cityA = ia.effectiveCity();
+        String cityB = ib.effectiveCity();
+        if (!cityA.isEmpty() && !cityB.isEmpty()) {
+            if (cityA.equalsIgnoreCase(cityB) || IpIntelClassifier.sameCityLoose(cityA, cityB)) {
                 if (!ia.asn().isEmpty() && ia.asn().equalsIgnoreCase(ib.asn())) {
                     return new GeoEvaluation("GEO_SAME_CITY_ISP", 3,
-                            "Same city and ISP (" + ia.city() + ", " + ia.asn() + ")");
+                            "Same city and ISP (" + cityA + ", " + ia.asn() + ")");
                 }
                 return new GeoEvaluation("", 0, "");
             } else if (!ia.asn().isEmpty() && !ib.asn().isEmpty() && !ia.asn().equalsIgnoreCase(ib.asn())) {
                 return new GeoEvaluation("GEO_DIFF_CITY_ISP", -12,
-                        "Different cities and residential ISPs (" + ia.city() + " vs " + ib.city() + ")");
+                        "Different cities and residential ISPs (" + cityA + " vs " + cityB + ")");
             }
         }
         return new GeoEvaluation("", 0, "");
@@ -1192,6 +1423,84 @@ public final class AltCorrelationEngine {
                 .thenComparing(CorrelationResult::hardLinked, Comparator.reverseOrder())
                 .thenComparing(CorrelationResult::sameIp, Comparator.reverseOrder()));
         return out.size() <= limit ? out : out.subList(0, limit);
+    }
+
+    /**
+     * Estimates a player's probable UTC timezone offset ({@code UTC-11..UTC+12}) by correlating
+     * their 24-hour UTC active-play histogram against a standard diurnal activity curve.
+     */
+    public static TimezoneEstimate estimateTimezone(int[] activeHoursUtc) {
+        if (activeHoursUtc == null || activeHoursUtc.length != 24) {
+            return TimezoneEstimate.UNKNOWN;
+        }
+        int totalSlots = 0;
+        int activeDistinct = 0;
+        double normObs = 0.0;
+        for (int h = 0; h < 24; h++) {
+            int v = Math.max(0, activeHoursUtc[h]);
+            totalSlots += v;
+            if (v > 0) {
+                activeDistinct++;
+            }
+            normObs += (double) v * v;
+        }
+        // Require at least 4 hours of active play (24 ten-minute slots) across >= 5 distinct UTC hours
+        if (totalSlots < 24 || activeDistinct < 5 || normObs <= 0.0) {
+            return TimezoneEstimate.UNKNOWN;
+        }
+        double sqrtObs = Math.sqrt(normObs);
+        double normTpl = 0.0;
+        for (double t : LOCAL_ACTIVITY_TEMPLATE) {
+            normTpl += t * t;
+        }
+        double sqrtTpl = Math.sqrt(normTpl);
+
+        double[] sims = new double[24];
+        int bestOffset = 0;
+        double bestSim = -1.0;
+        for (int idx = 0; idx < 24; idx++) {
+            int offset = idx - 11; // [-11 .. +12]
+            double dot = 0.0;
+            for (int utcH = 0; utcH < 24; utcH++) {
+                int localH = Math.floorMod(utcH + offset, 24);
+                dot += Math.max(0, activeHoursUtc[utcH]) * LOCAL_ACTIVITY_TEMPLATE[localH];
+            }
+            double sim = dot / (sqrtObs * sqrtTpl);
+            sims[idx] = sim;
+            if (sim > bestSim) {
+                bestSim = sim;
+                bestOffset = offset;
+            }
+        }
+        double[] sorted = sims.clone();
+        java.util.Arrays.sort(sorted);
+        double medianSim = (sorted[11] + sorted[12]) * 0.5;
+        double contrast = Math.max(0.0, bestSim - medianSim);
+        double sampleFactor = Math.min(1.0, totalSlots / 72.0); // 12 hours of active play -> 1.0
+        double rawConf = (0.45 * Math.min(1.0, bestSim / 0.85) + 0.55 * Math.min(1.0, contrast / 0.30))
+                * (0.55 + 0.45 * sampleFactor);
+        int confPct = Math.max(10, Math.min(96, (int) Math.round(rawConf * 100.0)));
+
+        // Identify the 7-hour window of minimum activity (probable sleep window) in UTC
+        int bestSleepStart = 0;
+        int minSleepSum = Integer.MAX_VALUE;
+        for (int s = 0; s < 24; s++) {
+            int sum = 0;
+            for (int k = 0; k < 7; k++) {
+                sum += Math.max(0, activeHoursUtc[(s + k) % 24]);
+            }
+            if (sum < minSleepSum) {
+                minSleepSum = sum;
+                bestSleepStart = s;
+            }
+        }
+        return new TimezoneEstimate(bestOffset, confPct, totalSlots, bestSleepStart, (bestSleepStart + 7) % 24);
+    }
+
+    /** Minimal circular hour distance between two UTC offsets ({@code 0..12} hours). */
+    public static int circularHourDiff(int offsetA, int offsetB) {
+        int d = Math.floorMod(offsetA - offsetB, 24);
+        return Math.min(d, 24 - d);
     }
 
     public static int[] decodeActiveHours(String raw) {

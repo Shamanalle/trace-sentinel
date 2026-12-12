@@ -2,7 +2,9 @@ package com.kasper.tracesentinel.common;
 
 import com.kasper.tracesentinel.common.correlation.AltCorrelationEngine.ConfidenceTier;
 import com.kasper.tracesentinel.common.ip.AsnRules;
+import com.kasper.tracesentinel.common.ip.IpIntelClassifier.GeoRttStatus;
 import com.kasper.tracesentinel.common.ip.IpIntelClassifier.NetClass;
+import com.kasper.tracesentinel.common.ip.RdnsCityRules;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -173,6 +175,9 @@ class BrandLeakAndI18nTest {
         for (NetClass nc : NetClass.values()) {
             referencedKeys.add(nc.i18nKey());
         }
+        for (GeoRttStatus status : GeoRttStatus.values()) {
+            referencedKeys.add(status.i18nKey());
+        }
         for (ConfidenceTier tier : ConfidenceTier.values()) {
             referencedKeys.add(tier.i18nKey());
         }
@@ -218,6 +223,59 @@ class BrandLeakAndI18nTest {
         assertTrue(rules.hostingVpnAsns().contains("AS13335"), "Missing Cloudflare WARP");
         assertTrue(rules.hostingVpnAsns().contains("AS39351"), "Missing Mullvad");
         assertTrue(rules.hostingVpnAsns().contains("AS49505"), "Missing Selectel");
+        assertTrue(rules.hostingVpnAsns().contains("AS60729"), "Missing Tor exit ASN AS60729");
+        assertTrue(rules.hostingVpnAsns().contains("AS197540"), "Missing netcup AS197540");
+    }
+
+    @Test
+    void rdnsCitiesYamlParsesCleanlyAndCoversGlobalRegions() throws IOException {
+        Path root = resolveRepoRoot();
+        Path rdnsPath = root.resolve("common/src/main/resources/rdns-cities.yml");
+        assertTrue(Files.isRegularFile(rdnsPath), "Missing common/src/main/resources/rdns-cities.yml");
+
+        RdnsCityRules rules = RdnsCityRules.load(rdnsPath);
+        assertFalse(rules.ignoredPrefixes().isEmpty());
+        assertFalse(rules.fullCityTokens().isEmpty());
+        assertTrue(rules.scopedShortCodeGroups().size() >= 4,
+                "Expected >= 4 regional scoped short code groups (US/EU/APAC/CIS)");
+        assertEquals("Seattle", rules.inferCity("c-73-15-44-8.hsd1.sea.comcast.net", AsnRules.defaultRules()));
+        assertEquals("Frankfurt", rules.inferCity("dsl-fra02.vodafone.de", AsnRules.defaultRules()));
+        assertEquals("Tokyo", rules.inferCity("user-tyo01.ocn.ne.jp", AsnRules.defaultRules()));
+        assertEquals("Yekaterinburg", rules.inferCity("95-165-44-2-ekb01.broadband.rostelecom.ru", AsnRules.defaultRules()));
+    }
+
+    @Test
+    void strictBmpOnlyAndZeroVariationSelector16InJavaAndResources() throws IOException {
+        Path root = resolveRepoRoot();
+        List<Path> rootsToScan = List.of(
+                root.resolve("common/src"),
+                root.resolve("bukkit/src")
+        );
+        List<String> violations = new ArrayList<>();
+        for (Path scanRoot : rootsToScan) {
+            try (Stream<Path> walk = Files.walk(scanRoot)) {
+                for (Path file : walk.filter(Files::isRegularFile).toList()) {
+                    String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+                    if (!(name.endsWith(".java") || name.endsWith(".yml") || name.endsWith(".yaml")
+                            || name.endsWith(".properties"))) {
+                        continue;
+                    }
+                    String content = Files.readString(file, StandardCharsets.UTF_8);
+                    for (int i = 0; i < content.length(); ) {
+                        int cp = content.codePointAt(i);
+                        if (cp > 0xFFFF || cp == 0xFE0F) {
+                            Path rel = root.relativize(file);
+                            violations.add(String.format(Locale.ROOT, "%s offset %d: U+%04X", rel, i, cp));
+                            break;
+                        }
+                        i += Character.charCount(cp);
+                    }
+                }
+            }
+        }
+        assertTrue(violations.isEmpty(),
+                "Found non-BMP (>U+FFFF) or variation-selector U+FE0F characters in Java/resources:\n"
+                        + String.join("\n", violations));
     }
 
     @Test
@@ -227,6 +285,7 @@ class BrandLeakAndI18nTest {
         assertTrue(Files.isRegularFile(changelogPath), "Missing CHANGELOG.md");
 
         String content = Files.readString(changelogPath, StandardCharsets.UTF_8);
+        assertTrue(content.contains("## [1.1.0]"), "CHANGELOG.md must contain ## [1.1.0]");
         assertTrue(content.contains("## [1.0.0]"), "CHANGELOG.md must contain ## [1.0.0]");
 
         // Forbidden internal class names, config keys, algorithm jargon, test/CI terms per CLAUDE.md
@@ -234,6 +293,8 @@ class BrandLeakAndI18nTest {
                 "MouseSensitivityAnalyzer",
                 "AltCorrelationEngine",
                 "IpIntelClassifier",
+                "RdnsCityRules",
+                "NetworkSurgeTracker",
                 "ForensicsStore",
                 "AntiRaidCore",
                 "AntiRaidManager",
@@ -244,6 +305,13 @@ class BrandLeakAndI18nTest {
                 "ChatUi",
                 "op-only-forensics",
                 "asn-rules.yml",
+                "rdns-cities.yml",
+                "pack-anomaly",
+                "geo-rtt",
+                "proxycheck",
+                "Haversine",
+                "PRAGMA",
+                "ALTER TABLE",
                 "inlierRate",
                 "ArrayBlockingQueue",
                 "token bucket",

@@ -17,6 +17,7 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPl
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPluginMessage;
 import com.kasper.tracesentinel.common.ip.IpIntelClassifier;
 import java.net.InetSocketAddress;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -158,11 +159,40 @@ public final class PacketEventsBridge implements PacketCaptureBridge {
             return;
         }
 
+        if (type == PacketType.Configuration.Client.CLIENT_SETTINGS) {
+            User user = event.getUser();
+            handler.onConfigurationStep(event.getChannel(), user != null ? user.getUUID() : null, "CI");
+            return;
+        }
+
+        if (type == PacketType.Configuration.Client.SELECT_KNOWN_PACKS) {
+            User user = event.getUser();
+            handler.onConfigurationStep(event.getChannel(), user != null ? user.getUUID() : null, "KP");
+            return;
+        }
+
+        if (type == PacketType.Configuration.Client.CONFIGURATION_END_ACK) {
+            User user = event.getUser();
+            handler.onConfigurationStep(event.getChannel(), user != null ? user.getUUID() : null, "CE");
+            return;
+        }
+
         if (type == PacketType.Configuration.Client.PLUGIN_MESSAGE) {
             WrapperConfigClientPluginMessage pm = new WrapperConfigClientPluginMessage(event);
             User user = event.getUser();
             UUID uuid = user != null ? user.getUUID() : null;
-            handler.onClientPluginMessage(event.getChannel(), uuid, pm.getChannelName(), pm.getData());
+            String chName = pm.getChannelName();
+            if (chName != null && !chName.isBlank()) {
+                String cLow = chName.trim().toLowerCase(Locale.ROOT);
+                if ("minecraft:brand".equals(cLow) || "mc|brand".equals(cLow)) {
+                    handler.onConfigurationStep(event.getChannel(), uuid, "BR");
+                } else if ("minecraft:register".equals(cLow) || "register".equals(cLow)) {
+                    handler.onConfigurationStep(event.getChannel(), uuid, "RG");
+                } else if (!"minecraft:unregister".equals(cLow) && !"unregister".equals(cLow)) {
+                    handler.onConfigurationStep(event.getChannel(), uuid, "PL");
+                }
+            }
+            handler.onClientPluginMessage(event.getChannel(), uuid, chName, pm.getData());
             return;
         }
 

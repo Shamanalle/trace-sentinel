@@ -94,6 +94,14 @@ class ForensicsStoreTest {
                 "33333333-3333-4333-8333-333333333333",
                 activeHours,
                 "fp_hash_alice_01",
+                "198.51.100.42",
+                24,
+                27,
+                3,
+                14,
+                "CI>BR>RG>KP>CE",
+                "a1b2c3d4",
+                "PACK_FAST_APPLY",
                 Map.of()
         );
 
@@ -145,9 +153,11 @@ class ForensicsStoreTest {
         );
 
         IpIntelRecord intelRec = new IpIntelRecord(
-                "198.51.100.42", "DE", "Frankfurt", "AS24940", "Hetzner Online GmbH",
+                "198.51.100.42", "DE", "Frankfurt", "Hesse", "",
+                "AS24940", "Hetzner Online GmbH",
                 "static.42.100.51.198.clients.your-server.de",
-                NetClass.VPN_HOSTING, false, true, false, now
+                NetClass.VPN_HOSTING, false, true, false,
+                50.1109, 8.6821, "Europe/Berlin", 3600, 68, "VPN", now
         );
 
         SessionRecord s1 = new SessionRecord(
@@ -239,6 +249,14 @@ class ForensicsStoreTest {
             assertEquals("33333333-3333-4333-8333-333333333333", loadedA.loginStartUuid());
             assertArrayEquals(activeHours, loadedA.activeHours());
             assertEquals("fp_hash_alice_01", loadedA.fingerprintHash());
+            assertEquals("198.51.100.42", loadedA.rttIp());
+            assertEquals(24, loadedA.rttMinMs());
+            assertEquals(27, loadedA.rttMedMs());
+            assertEquals(3, loadedA.rttJitterMs());
+            assertEquals(14, loadedA.rttSamples());
+            assertEquals("CI>BR>RG>KP>CE", loadedA.handshakeSeq());
+            assertEquals("a1b2c3d4", loadedA.handshakeSeqHash());
+            assertEquals("PACK_FAST_APPLY", loadedA.loginBotFlags());
 
             IpUsage usageA = loadedA.ips().get("198.51.100.42");
             assertNotNull(usageA);
@@ -246,14 +264,22 @@ class ForensicsStoreTest {
             assertEquals(earlier, usageA.firstSeen());
             assertEquals(now, usageA.lastSeen());
 
-            // ip_intel
+            // ip_intel (all 19 v1.1.0 columns)
             IpIntelRecord loadedIntel = snap.ipIntel().get("198.51.100.42");
             assertNotNull(loadedIntel);
             assertEquals("DE", loadedIntel.country());
             assertEquals("Frankfurt", loadedIntel.city());
+            assertEquals("Hesse", loadedIntel.region());
+            assertEquals("", loadedIntel.rdnsCity());
             assertEquals("AS24940", loadedIntel.asn());
             assertEquals(NetClass.VPN_HOSTING, loadedIntel.netClass());
             assertTrue(loadedIntel.hosting());
+            assertEquals(50.1109, loadedIntel.lat(), 1e-4);
+            assertEquals(8.6821, loadedIntel.lon(), 1e-4);
+            assertEquals("Europe/Berlin", loadedIntel.timezone());
+            assertEquals(3600, loadedIntel.utcOffsetSec());
+            assertEquals(68, loadedIntel.riskScore());
+            assertEquals("VPN", loadedIntel.proxyType());
 
             // co_online_pairs + handoff_pairs merged into temporalPairs
             String pk = ForensicsStore.pairKey(uuidA, uuidB);
@@ -299,6 +325,171 @@ class ForensicsStoreTest {
             assertTrue(snap3.staffLinks().isEmpty());
         } finally {
             verifyDelete.shutdown();
+        }
+    }
+
+    @Test
+    void migratesRealV100SqliteDatabaseToV110WithoutDataLossAndBackfillsRdnsCity(@TempDir Path tempDir) throws Exception {
+        Path dbPath = tempDir.resolve("forensics.db");
+        UUID legacyUuid = UUID.fromString("44444444-4444-4444-8444-444444444444");
+        long ts = 1_750_000_000_000L;
+
+        // 1. Construct an authentic v1.0.0 SQLite database (old 43-column profiles & 11-column ip_intel)
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + dbPath.toAbsolutePath());
+             Statement st = c.createStatement()) {
+            st.execute("""
+                    CREATE TABLE profiles (
+                        uuid TEXT PRIMARY KEY,
+                        last_name TEXT NOT NULL DEFAULT '',
+                        names_csv TEXT NOT NULL DEFAULT '',
+                        first_seen INTEGER NOT NULL DEFAULT 0,
+                        last_seen INTEGER NOT NULL DEFAULT 0,
+                        joins INTEGER NOT NULL DEFAULT 0,
+                        account_created_at INTEGER NOT NULL DEFAULT 0,
+                        last_ip TEXT NOT NULL DEFAULT '',
+                        brand TEXT NOT NULL DEFAULT '',
+                        brand_spoofed INTEGER NOT NULL DEFAULT 0,
+                        proto INTEGER NOT NULL DEFAULT 0,
+                        hostname_raw TEXT NOT NULL DEFAULT '',
+                        hostname_norm TEXT NOT NULL DEFAULT '',
+                        session_mods_csv TEXT NOT NULL DEFAULT '',
+                        lifetime_mods_csv TEXT NOT NULL DEFAULT '',
+                        locale TEXT NOT NULL DEFAULT '',
+                        view_distance INTEGER NOT NULL DEFAULT 0,
+                        skin_parts INTEGER NOT NULL DEFAULT -1,
+                        main_hand TEXT NOT NULL DEFAULT '',
+                        particle_vis TEXT NOT NULL DEFAULT '',
+                        chat_vis TEXT NOT NULL DEFAULT '',
+                        chat_colors INTEGER NOT NULL DEFAULT 1,
+                        text_filtering INTEGER NOT NULL DEFAULT 0,
+                        allows_listing INTEGER NOT NULL DEFAULT 1,
+                        sens_mode_pct INTEGER NOT NULL DEFAULT -1,
+                        sens_raw REAL NOT NULL DEFAULT -1.0,
+                        sens_conf REAL NOT NULL DEFAULT 0.0,
+                        sens_samples INTEGER NOT NULL DEFAULT 0,
+                        sens_history_csv TEXT NOT NULL DEFAULT '',
+                        first_pack_dl_ms INTEGER NOT NULL DEFAULT -1,
+                        first_pack_sha1 TEXT NOT NULL DEFAULT '',
+                        first_pack_cached_tier TEXT NOT NULL DEFAULT '',
+                        pack_accept_ms INTEGER NOT NULL DEFAULT -1,
+                        pack_download_ms INTEGER NOT NULL DEFAULT -1,
+                        pack_apply_ms INTEGER NOT NULL DEFAULT -1,
+                        last_pack_ms INTEGER NOT NULL DEFAULT -1,
+                        min_pack_ms INTEGER NOT NULL DEFAULT -1,
+                        voice_installed INTEGER NOT NULL DEFAULT 0,
+                        voice_connected INTEGER NOT NULL DEFAULT 0,
+                        voice_disabled INTEGER NOT NULL DEFAULT 0,
+                        login_start_uuid TEXT NOT NULL DEFAULT '',
+                        active_hours_csv TEXT NOT NULL DEFAULT '',
+                        fingerprint_hash TEXT NOT NULL DEFAULT ''
+                    )
+                    """);
+            st.execute("""
+                    CREATE TABLE ip_intel (
+                        ip TEXT PRIMARY KEY,
+                        country TEXT NOT NULL DEFAULT '',
+                        city TEXT NOT NULL DEFAULT '',
+                        asn TEXT NOT NULL DEFAULT '',
+                        org TEXT NOT NULL DEFAULT '',
+                        rdns TEXT NOT NULL DEFAULT '',
+                        net_class TEXT NOT NULL DEFAULT 'UNKNOWN',
+                        is_proxy INTEGER NOT NULL DEFAULT 0,
+                        is_hosting INTEGER NOT NULL DEFAULT 0,
+                        is_mobile INTEGER NOT NULL DEFAULT 0,
+                        fetched_at INTEGER NOT NULL DEFAULT 0
+                    )
+                    """);
+            st.execute(
+                    "INSERT INTO profiles (uuid, last_name, names_csv, first_seen, last_seen, joins, last_ip, brand, proto, sens_mode_pct) "
+                            + "VALUES ('" + legacyUuid + "', 'LegacyPlayer', 'LegacyPlayer', " + ts + ", " + ts + ", 7, '95.165.44.2', 'fabric', 765, 84)"
+            );
+            st.execute(
+                    "INSERT INTO ip_intel (ip, country, city, asn, org, rdns, net_class, is_proxy, is_hosting, is_mobile, fetched_at) "
+                            + "VALUES ('95.165.44.2', 'RU', 'Moscow', 'AS12389', 'PJSC Rostelecom', "
+                            + "'95-165-44-2-ekb01.broadband.rostelecom.ru', 'RESIDENTIAL_DYNAMIC', 0, 0, 0, " + ts + ")"
+            );
+            st.execute(
+                    "INSERT INTO ip_intel (ip, country, city, asn, org, rdns, net_class, is_proxy, is_hosting, is_mobile, fetched_at) "
+                            + "VALUES ('91.64.10.2', 'DE', 'Berlin', 'AS3209', 'Vodafone GmbH', "
+                            + "'dsl-fra02.vodafone.de', 'RESIDENTIAL_DYNAMIC', 0, 0, 0, " + ts + ")"
+            );
+        }
+
+        // 2. Open with v1.1.0 ForensicsStore -> auto-migrates + retroactively backfills rdns_city
+        ForensicsStore migrated = new ForensicsStore(tempDir, quietLogger());
+        try {
+            LoadedSnapshot snap = migrated.openAndLoad();
+            assertTrue(migrated.isAvailable());
+
+            // Existing v1.0.0 profile row preserved completely with safe v1.1.0 defaults
+            LoadedProfileRow p = snap.profiles().get(legacyUuid);
+            assertNotNull(p, "Legacy v1.0.0 profile must survive migration");
+            assertEquals("LegacyPlayer", p.lastName());
+            assertEquals(7, p.joins());
+            assertEquals(84, p.sensModePct());
+            assertEquals("", p.rttIp());
+            assertEquals(-1, p.rttMinMs());
+            assertEquals("", p.handshakeSeq());
+
+            // Retroactive rdns_city backfill populated for both CIS and EU residential rDNS rows
+            IpIntelRecord ruIntel = snap.ipIntel().get("95.165.44.2");
+            assertNotNull(ruIntel);
+            assertEquals("Yekaterinburg", ruIntel.rdnsCity());
+            assertEquals("Yekaterinburg", ruIntel.effectiveCity());
+            assertEquals(com.kasper.tracesentinel.common.ip.IpIntelClassifier.UNKNOWN_UTC_OFFSET, ruIntel.utcOffsetSec());
+            assertEquals(-1, ruIntel.riskScore());
+
+            IpIntelRecord deIntel = snap.ipIntel().get("91.64.10.2");
+            assertNotNull(deIntel);
+            assertEquals("Frankfurt", deIntel.rdnsCity());
+            assertEquals("Frankfurt", deIntel.effectiveCity());
+
+            migrated.flushSync();
+        } finally {
+            migrated.shutdown();
+        }
+
+        // 3. Verify PRAGMA table_info has all 16 newly migrated columns and persisted rdns_city
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + dbPath.toAbsolutePath());
+             Statement st = c.createStatement()) {
+            java.util.Set<String> profCols = new java.util.HashSet<>();
+            try (ResultSet rs = st.executeQuery("PRAGMA table_info(profiles)")) {
+                while (rs.next()) {
+                    profCols.add(rs.getString("name"));
+                }
+            }
+            for (String expected : List.of("rtt_ip", "rtt_min_ms", "rtt_med_ms", "rtt_jitter_ms",
+                    "rtt_samples", "handshake_seq", "handshake_seq_hash", "login_bot_flags")) {
+                assertTrue(profCols.contains(expected), "Migrated profiles missing column: " + expected);
+            }
+
+            java.util.Set<String> ipCols = new java.util.HashSet<>();
+            try (ResultSet rs = st.executeQuery("PRAGMA table_info(ip_intel)")) {
+                while (rs.next()) {
+                    ipCols.add(rs.getString("name"));
+                }
+            }
+            for (String expected : List.of("region", "rdns_city", "lat", "lon",
+                    "tz_name", "utc_offset_sec", "risk_score", "proxy_type")) {
+                assertTrue(ipCols.contains(expected), "Migrated ip_intel missing column: " + expected);
+            }
+
+            try (ResultSet rs = st.executeQuery("SELECT rdns_city FROM ip_intel WHERE ip='95.165.44.2'")) {
+                assertTrue(rs.next());
+                assertEquals("Yekaterinburg", rs.getString(1), "Backfilled rdns_city must be persisted to SQLite");
+            }
+        }
+
+        // 4. Second reopen verifies migration is 100% idempotent
+        ForensicsStore secondOpen = new ForensicsStore(tempDir, quietLogger());
+        try {
+            LoadedSnapshot snap2 = secondOpen.openAndLoad();
+            assertTrue(secondOpen.isAvailable());
+            assertEquals(1, snap2.profiles().size());
+            assertEquals("Yekaterinburg", snap2.ipIntel().get("95.165.44.2").rdnsCity());
+            assertEquals("Frankfurt", snap2.ipIntel().get("91.64.10.2").rdnsCity());
+        } finally {
+            secondOpen.shutdown();
         }
     }
 

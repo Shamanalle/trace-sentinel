@@ -12,11 +12,11 @@ The Modrinth project page is `docs/modrinth.md`: the whole page in English, with
 
 **Slugs:** Modrinth `trace-sentinel` · CurseForge Bukkit Plugin `trace-sentinel` · Hangar `trace-sentinel`
 
-**Summary:** Biometric mouse-sensitivity alt forensics, IDF client correlation with anti-false-positive guards, global IP/ASN intel & fail-closed Anti-Raid for Paper and Purpur (1.20.4–26.3).
+**Summary:** Defensive alt-account forensics & Anti-Raid for Paper/Purpur (1.20.4–26.3): mouse biometrics, IDF & timezone correlation, Geo-RTT checks, residential proxy & bot-handshake detection.
 
-**Plugin summary:** Biometric alt-account forensics, global IP/ASN intelligence, stealth OP-only mode & fail-closed Anti-Raid for Paper and Purpur (1.20.4–26.3). Zero required dependencies; vanilla clients join normally.
+**Plugin summary:** Defensive protocol & network alt forensics (mouse biometrics, Geo-RTT, residential proxy & bot-handshake detection) + fail-closed Anti-Raid for Paper/Purpur (1.20.4–26.3). Zero required dependencies; no PII collected.
 
-**Hangar summary (≤ 120 chars):** Biometric alt forensics, global IP/ASN intel & fail-closed Anti-Raid for Paper/Purpur (1.20.4–26.3).
+**Hangar summary (≤ 120 chars):** Biometric alt forensics, Geo-RTT, proxy detection & fail-closed Anti-Raid for Paper/Purpur (1.20.4–26.3).
 
 **Categories**
 
@@ -26,7 +26,7 @@ The Modrinth project page is `docs/modrinth.md`: the whole page in English, with
 | CurseForge, plugin (Bukkit Plugins) | Admin Tools (main), Anti-Griefing Tools | — |
 | PaperMC Hangar | Admin Tools | — |
 
-**Tags / Keywords:** `anti-raid`, `alt-detector`, `alt-checker`, `forensics`, `biometrics`, `mouse-sensitivity`, `anti-bot`, `anti-spam`, `vpn-detection`, `ip-intel`, `packetevents`, `paper`, `purpur`, `security`
+**Tags / Keywords:** `anti-raid`, `alt-detector`, `alt-checker`, `forensics`, `biometrics`, `mouse-sensitivity`, `anti-bot`, `anti-spam`, `vpn-detection`, `proxy-detection`, `geo-rtt`, `ip-intel`, `packetevents`, `paper`, `purpur`, `security`
 
 **Environment**
 
@@ -37,7 +37,9 @@ The Modrinth project page is `docs/modrinth.md`: the whole page in English, with
 
 **Dependencies (Relations):**
 - Required: none.
-- Optional: `packetevents` (recommended for mouse biometrics & C2S mod-channel capture), `placeholderapi`, `simple-voice-chat`. Also detects LiteBans, LibertyBans, AdvancedBan, AuthMe, and nLogin automatically at runtime.
+- Optional: `packetevents` (recommended for mouse biometrics, `CONFIGURATION` login signatures & C2S mod-channel capture), `placeholderapi` (22 placeholders), `simple-voice-chat`. Also detects LiteBans, LibertyBans, AdvancedBan, AuthMe, and nLogin automatically at runtime.
+
+**Moderation / Privacy Scope Note:** Strictly defensive server-side protocol & network telemetry (standard Minecraft packets, public IP/ASN/rDNS routing metadata, and server-measured timings) for ban-evasion and bot-raid mitigation. Collects zero PII, zero hardware identifiers, and zero client filesystem data.
 
 **Images:** `docs/images/social-preview.png` (`1280x640`), `docs/images/showcase-biometrics.png`, `docs/images/showcase-clusters.png`, `docs/images/showcase-antiraid.png`, `docs/images/showcase-dossier.png` (`1200x675`).
 
@@ -47,12 +49,12 @@ The Modrinth project page is `docs/modrinth.md`: the whole page in English, with
 
 **Название:** TraceSentinel — Biometric Alt Forensics & Fail-Closed Anti-Raid
 
-**Краткое описание** (на площадках на английском, строка `**Summary:**` выше укладывается в лимит 250 символов у CurseForge и 256 у Modrinth). Перевод: Биометрическая криминалистика твинков по чувствительности мыши, IDF-корреляция клиентов с защитой от ложных срабатываний, глобальная IP/ASN-разведка и Fail-Closed Anti-Raid для Paper и Purpur (1.20.4–26.3).
+**Краткое описание** (на площадках на английском, строка `**Summary:**` выше укладывается в лимит 250 символов у CurseForge и 256 у Modrinth). Перевод: Защитная криминалистика твинков и Anti-Raid для Paper/Purpur (1.20.4–26.3): биометрия мыши, IDF и суточные пояса, проверка Geo-RTT, детектор резидентных прокси и сигнатур входа ботов.
 
-**Краткое описание для Hangar** (строка `**Hangar summary**` до 120 символов выше). Перевод: Биометрический поиск твинков, глобальная IP/ASN-разведка и Fail-Closed Anti-Raid для Paper/Purpur (1.20.4–26.3).
+**Краткое описание для Hangar** (строка `**Hangar summary**` до 120 символов выше). Перевод: Биометрический поиск твинков, Geo-RTT, детектор прокси и Fail-Closed Anti-Raid для Paper/Purpur (1.20.4–26.3).
 
 **Категории:** Management, Utility, Moderation (CurseForge Bukkit Plugins: Admin Tools, Anti-Griefing Tools; Hangar: Admin Tools).
 
-**Опциональные зависимости (Relations):** `packetevents` (рекомендуется для биометрии мыши и C2S-каналов), `placeholderapi`, `simple-voice-chat`, а также автоопределение LiteBans, LibertyBans, AdvancedBan, AuthMe и nLogin.
+**Опциональные зависимости (Relations):** `packetevents` (рекомендуется для биометрии мыши, сигнатур входа `CONFIGURATION` и C2S-каналов), `placeholderapi` (22 плейсхолдера), `simple-voice-chat`, а также автоопределение LiteBans, LibertyBans, AdvancedBan, AuthMe и nLogin.
 
 **Изображения:** `docs/images/social-preview.png` (`1280x640`), `docs/images/showcase-biometrics.png`, `docs/images/showcase-clusters.png`, `docs/images/showcase-antiraid.png`, `docs/images/showcase-dossier.png` (`1200x675`).
