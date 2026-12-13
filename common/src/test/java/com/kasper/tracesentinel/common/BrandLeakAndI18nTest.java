@@ -340,18 +340,15 @@ class BrandLeakAndI18nTest {
         String readmeEn = Files.readString(root.resolve("README.md"), StandardCharsets.UTF_8);
         String readmeRu = Files.readString(root.resolve("README.ru.md"), StandardCharsets.UTF_8);
 
+        assertTrue(readmeEn.contains("docs/images/social-preview.png"), "README.md must reference docs/images/social-preview.png");
+        assertTrue(readmeRu.contains("docs/images/social-preview.png"), "README.ru.md must reference docs/images/social-preview.png");
+
         List<String> expectedImages = List.of(
                 "docs/images/social-preview.png",
-                "docs/images/showcase-biometrics.png",
-                "docs/images/showcase-clusters.png",
-                "docs/images/showcase-antiraid.png",
-                "docs/images/showcase-dossier.png"
+                "docs/images/icon.png"
         );
 
         for (String relImg : expectedImages) {
-            assertTrue(readmeEn.contains(relImg), "README.md must reference " + relImg);
-            assertTrue(readmeRu.contains(relImg), "README.ru.md must reference " + relImg);
-
             Path imgPath = root.resolve(relImg);
             assertTrue(Files.isRegularFile(imgPath), "Missing image file: " + relImg);
             byte[] bytes = Files.readAllBytes(imgPath);
@@ -361,6 +358,12 @@ class BrandLeakAndI18nTest {
                 assertEquals(PNG_MAGIC[i], bytes[i],
                         "Invalid PNG magic byte #" + i + " in " + relImg);
             }
+        }
+
+        // Ensure no stale references to removed placeholder showcase cards remain in docs
+        for (String docPath : List.of("README.md", "README.ru.md", "docs/modrinth.md", "docs/hangar.md", "docs/curseforge-plugin.html")) {
+            String text = Files.readString(root.resolve(docPath), StandardCharsets.UTF_8);
+            assertFalse(text.contains("showcase-"), "Stale AI showcase image reference in " + docPath);
         }
     }
 
