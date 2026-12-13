@@ -345,12 +345,19 @@ class BrandLeakAndI18nTest {
 
         List<String> expectedImages = List.of(
                 "docs/images/social-preview.png",
-                "docs/images/icon.png"
+                "docs/images/icon.png",
+                "docs/images/screen-profile.png",
+                "docs/images/screen-compare.png",
+                "docs/images/screen-antiraid.png"
         );
 
         for (String relImg : expectedImages) {
             Path imgPath = root.resolve(relImg);
             assertTrue(Files.isRegularFile(imgPath), "Missing image file: " + relImg);
+            if (!relImg.endsWith("icon.png")) {
+                assertTrue(readmeEn.contains(relImg), "README.md must reference " + relImg);
+                assertTrue(readmeRu.contains(relImg), "README.ru.md must reference " + relImg);
+            }
             byte[] bytes = Files.readAllBytes(imgPath);
             assertTrue(bytes.length > 1024, "Image file looks truncated: " + relImg + " (" + bytes.length + " bytes)");
 

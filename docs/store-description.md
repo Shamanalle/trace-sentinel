@@ -41,7 +41,7 @@ The Modrinth project page is `docs/modrinth.md`: the whole page in English, with
 
 **Moderation / Privacy Scope Note:** Strictly defensive server-side protocol & network telemetry (standard Minecraft packets, public IP/ASN/rDNS routing metadata, and server-measured timings) for ban-evasion and bot-raid mitigation. Collects zero PII, zero hardware identifiers, and zero client filesystem data.
 
-**Images:** `docs/images/icon.png` (`512x512` store icon), `docs/images/social-preview.png` (`1280x640` repository & project banner). Real in-game F2 screenshots of `/trace profile`, `/trace compare`, and `/antiraid status` can be added to `docs/images/` and `docs/gallery.json` whenever captured on a live server.
+**Images:** `docs/images/icon.png` (`512x512` store icon), `docs/images/social-preview.png` (`1280x640` repository & project banner), `docs/images/screen-profile.png` (`1600x900` in-game `/trace profile`), `docs/images/screen-compare.png` (`1600x900` in-game `/trace compare`), `docs/images/screen-antiraid.png` (`1600x900` in-game `/antiraid status`).
 
 **Links:** source https://github.com/Shamanalle/trace-sentinel · issues https://github.com/Shamanalle/trace-sentinel/issues · changelog https://github.com/Shamanalle/trace-sentinel/blob/main/CHANGELOG.md · license MIT.
 
@@ -57,4 +57,4 @@ The Modrinth project page is `docs/modrinth.md`: the whole page in English, with
 
 **Опциональные зависимости (Relations):** `packetevents` (рекомендуется для биометрии мыши, сигнатур входа `CONFIGURATION` и C2S-каналов), `placeholderapi` (22 плейсхолдера), `simple-voice-chat`, а также автоопределение LiteBans, LibertyBans, AdvancedBan, AuthMe и nLogin.
 
-**Изображения:** `docs/images/icon.png` (`512x512` иконка для площадок), `docs/images/social-preview.png` (`1280x640` баннер репозитория и страниц). Реальные игровые F2-скриншоты `/trace profile`, `/trace compare` и `/antiraid status` можно добавить в `docs/images/` и `docs/gallery.json` после съёмки на живом сервере.
+**Изображения:** `docs/images/icon.png` (`512x512` иконка для площадок), `docs/images/social-preview.png` (`1280x640` баннер репозитория и страниц), `docs/images/screen-profile.png` (`1600x900` игровой скриншот `/trace profile`), `docs/images/screen-compare.png` (`1600x900` игровой скриншот `/trace compare`), `docs/images/screen-antiraid.png` (`1600x900` игровой скриншот `/antiraid status`).

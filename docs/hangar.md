@@ -14,20 +14,11 @@ TraceSentinel runs with **zero required dependencies** — vanilla and modded cl
 - **🤖 Protocol & resource-pack anomaly checks** — profiles login packet sequences (`hs:` / `city:` search filters), detects automated bot anomalies and brand spoofing, and flags spoofed instant resource-pack applies with compatibility safeguards for older versions and Bedrock clients.
 - **🛡️ Multi-layer fail-closed Anti-Raid (`/antiraid`)** — activates `RAID_ACTIVE` automatically during bot waves so existing players join freely while unregistered flood connections are rejected fail-closed before touching your auth DB; includes per-IP flood limiting, configurable newbie chat quarantine, blocked-symbol filtering, and homoglyph cross-account anti-spam.
 
-## In-game chat UI
+![In-game /trace profile dossier](https://raw.githubusercontent.com/Shamanalle/trace-sentinel/main/docs/images/screen-profile.png)
 
-```text
-▋ Profile Alex_94 · Online · joins: 12
-│ IP Address · 198.51.100.42 (2 total)
-│ Network · Dynamic Residential ISP · DE / Frankfurt (rDNS)
-│ Ping (RTT) · min 24 / med 27 ms (±2)
-│ Timezone (act.) · ~UTC+1 (82%) · IP UTC+1
-│ Client · fabric · proto 767
-│ Mods · 3 mod(s) (hover) · voice connected
-│ Mouse Sens · 73% (conf 97%, n=100)
-│ Cluster · 2 accts · contains ban
-│ [Alts]  [IP Intel]  [Shadow Mute]  [Export]
-```
+![VPN ban-evasion comparison in /trace compare](https://raw.githubusercontent.com/Shamanalle/trace-sentinel/main/docs/images/screen-compare.png)
+
+![Fail-closed Anti-Raid shield in /antiraid status](https://raw.githubusercontent.com/Shamanalle/trace-sentinel/main/docs/images/screen-antiraid.png)
 
 ## Tools for admins
 

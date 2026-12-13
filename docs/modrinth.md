@@ -18,10 +18,14 @@ Traditional IP-check plugins stop working the moment a banned player turns on a 
 - Protects innocent players with built-in anti-false-positive safeguards: simultaneously active players on shared home Wi-Fi (such as siblings) are separated automatically, shared mobile CGNAT / residential proxy / VPN pools are heavily discounted, and residential geo checks disable automatically when proxies, VPNs, or mobile networks are involved.
 - Groups strong links into connected-component alt clusters so staff can spot ban-evasion rings even across throwaway accounts.
 
+![In-game /trace profile dossier](https://raw.githubusercontent.com/Shamanalle/trace-sentinel/main/docs/images/screen-profile.png)
+
 **🌐 Global IP / ASN / rDNS intelligence, Geo ↔ RTT & residential proxy detection**
 - Ships with extensible global rules (`asn-rules.yml` & `rdns-cities.yml`) covering US, EU, APAC, and CIS mobile carriers, residential ISP branch cities, Tor exit nodes, and major VPN/VPS providers.
 - Verifies measured baseline ping stability against geographic distance to spot hidden tunnels while ignoring noisy Wi-Fi or cellular lag. Supports one-shot async server location detection or manual coordinates behind proxies (TCPShield / Velocity).
 - Combines resilient dual-provider geolocation with quota-governed residential proxy detection (protecting clean residential ISPs from false flags), plus sliding-window surge alerts for `/20` subnets and ASNs.
+
+![VPN ban-evasion comparison in /trace compare](https://raw.githubusercontent.com/Shamanalle/trace-sentinel/main/docs/images/screen-compare.png)
 
 **🤖 Login sequence & resource-pack anomaly checks**
 - Profiles login packet ordering (searchable via `hs:` and `city:` in `/trace search`) and flags automated bot clients, brand spoofing, and spoofed instant resource-pack applies — with compatibility safeguards for older versions, protocol translators, and Bedrock players.
@@ -30,20 +34,7 @@ Traditional IP-check plugins stop working the moment a banned player turns on a 
 - Automatically engages fail-closed `RAID_ACTIVE` mode during surges of unregistered IPs or mass registrations: **existing players continue joining freely**, while flood connections are rejected before touching your auth DB.
 - Includes per-IP pre-login flood limiting, configurable newbie chat quarantine, blocked-symbol filtering, and cross-account homoglyph anti-spam across chat and private-message commands.
 
-## In-game chat UI
-
-```text
-▋ Profile Alex_94 · Online · joins: 12
-│ IP Address · 198.51.100.42 (2 total)
-│ Network · Dynamic Residential ISP · DE / Frankfurt (rDNS)
-│ Ping (RTT) · min 24 / med 27 ms (±2)
-│ Timezone (act.) · ~UTC+1 (82%) · IP UTC+1
-│ Client · fabric · proto 767
-│ Mods · 3 mod(s) (hover) · voice connected
-│ Mouse Sens · 73% (conf 97%, n=100)
-│ Cluster · 2 accts · contains ban
-│ [Alts]  [IP Intel]  [Shadow Mute]  [Export]
-```
+![Fail-closed Anti-Raid shield in /antiraid status](https://raw.githubusercontent.com/Shamanalle/trace-sentinel/main/docs/images/screen-antiraid.png)
 
 ## For server owners & staff
 

@@ -1,0 +1,20 @@
+[
+  {
+    "file": "docs/images/screen-profile.png",
+    "title": "In-game /trace profile dossier",
+    "description": "Live /trace profile chat card showing rDNS city, Geo-RTT ping stats, activity timezone, handshake signature, mouse sensitivity, resource-pack cache hit, and alt cluster.",
+    "featured": true
+  },
+  {
+    "file": "docs/images/screen-compare.png",
+    "title": "VPN ban-evasion comparison (/trace compare)",
+    "description": "Side-by-side /trace compare breakdown catching a banned alt account across a VPN using mouse biometrics, IDF mod weights, settings, latency, and pack cache.",
+    "featured": false
+  },
+  {
+    "file": "docs/images/screen-antiraid.png",
+    "title": "Fail-closed Anti-Raid shield (/antiraid status)",
+    "description": "Live /antiraid status chat readout while RAID ACTIVE mode is engaged, with interactive Disable Shield and Purge controls.",
+    "featured": false
+  }
+]

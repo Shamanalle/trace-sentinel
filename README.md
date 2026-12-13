@@ -12,6 +12,14 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
 </p>
 
+| Player Profile (`/trace profile`) | VPN Alt Comparison (`/trace compare`) |
+|---|---|
+| ![In-game /trace profile dossier](docs/images/screen-profile.png) | ![In-game /trace compare breakdown](docs/images/screen-compare.png) |
+
+| Fail-Closed Anti-Raid (`/antiraid status`) | Project Banner |
+|---|---|
+| ![In-game /antiraid status shield](docs/images/screen-antiraid.png) | ![TraceSentinel Banner](docs/images/social-preview.png) |
+
 Traditional IP-check plugins stop working the moment a banned player turns on a VPN or residential proxy — or worse, falsely flag innocent siblings on shared home Wi-Fi, dormitories, and mobile CGNAT carriers. **TraceSentinel** brings multi-signal alt forensics and bot-raid defense together with **zero main-thread or Netty blocking**:
 
 - **Biometric mouse-sensitivity profiling.** Estimates each player's real mouse sensitivity directly from normal camera movement, resolving common harmonic ambiguity and filtering out teleports, vehicles, world switches, and zoom with zero hot-path allocations.
@@ -22,34 +30,6 @@ Traditional IP-check plugins stop working the moment a banned player turns on a 
 - **Multi-layer fail-closed Anti-Raid.** Protects pre-login traffic before it reaches your auth database, automatically engages raid shield mode during bot waves while letting existing players join freely, and adds fresh-join chat quarantine plus homoglyph-aware cross-account anti-spam.
 
 > **Strictly defensive protocol & network telemetry:** TraceSentinel processes only standard Minecraft network packets, public IP/ASN routing metadata, and server-side gameplay timings for ban-evasion and bot-raid mitigation. It never collects personal data (PII), hardware serials, or client filesystem details, and requires nothing installed on player clients.
-
-## In-game preview
-
-Clean interactive chat cards with clickable action pills (`[Alts]`, `[IP Intel]`, `[Compare]`, `[Shadow Mute]`, `[Export]`):
-
-```text
-▋ Profile Alex_94 · Online · joins: 12
-│ IP Address · 198.51.100.42 (2 total)
-│ Network · Dynamic Residential ISP · DE / Frankfurt (rDNS)
-│ Ping (RTT) · min 24 / med 27 ms (±2)
-│ Timezone (act.) · ~UTC+1 (82%) · IP UTC+1
-│ Client · fabric · proto 767
-│ Mods · 3 mod(s) (hover) · voice connected
-│ Mouse Sens · 73% (conf 97%, n=100)
-│ Cluster · 2 accts · contains ban
-│ [Alts]  [IP Intel]  [Shadow Mute]  [Export]
-```
-
-```text
-▋ Anti-Raid Defense · Enabled
-│ Mode · RAID ACTIVE (9 min left)
-│ Reason · New-IP surge
-│ Blocked Logins · 142
-│ Blocked Chat · 19
-│ Kicked Bots · 14
-│ Flags · IPs · 14 accts · 38 IPs
-│ [Disable Shield]  [Purge]
-```
 
 ## Contents
 
