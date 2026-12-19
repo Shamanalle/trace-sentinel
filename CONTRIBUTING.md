@@ -26,14 +26,14 @@ The built plugin jar is written to `bukkit/build/libs/TraceSentinel-<version>.ja
 | Directory | Compiled into | Contains |
 |---|---|---|
 | `common/` | shaded into the plugin jar (pure Java 21, zero Bukkit/Paper imports) | `MouseSensitivityAnalyzer`, `AltCorrelationEngine`, `IpIntelClassifier`, `AsnRules` (+ `asn-rules.yml`), SQLite WAL `ForensicsStore`, `AntiRaidCore`, `DossierExporter`, `DiscordWebhookNotifier`, and the JUnit 5 test suite |
-| `bukkit/` | `bukkit/build/libs/TraceSentinel-<version>.jar` | Paper/Purpur `1.20.4 – 26.3` plugin entrypoint (`TraceSentinelPlugin`), `FingerprintCollector`, `PacketEvents` soft-depend bridge, `AntiRaidManager`, stealth command cloaking, pluggable auth / punishment / voice / PlaceholderAPI adapters, `TraceSentinelAPI` + Bukkit events, `config.yml`, and bilingual translations (`en_US.yml`, `ru_RU.yml`) |
+| `bukkit/` | `bukkit/build/libs/TraceSentinel-<version>.jar` | Paper/Purpur `1.20.4 – 26.4.1` plugin entrypoint (`TraceSentinelPlugin`), `FingerprintCollector`, `PacketEvents` soft-depend bridge, `AntiRaidManager`, stealth command cloaking, pluggable auth / punishment / voice / PlaceholderAPI adapters, `TraceSentinelAPI` + Bukkit events, `config.yml`, and bilingual translations (`en_US.yml`, `ru_RU.yml`) |
 
 Rules of thumb:
 - Logic that does not need Bukkit or Paper goes into `:common` and gets JUnit 5 unit tests there. Never import `org.bukkit` or `io.papermc` inside `common/`.
 - **Zero main-thread or Netty blocking:** never run SQLite queries, file I/O, or HTTP calls on the server main thread or PacketEvents Netty threads.
 - **Zero allocation on hot paths:** `MouseSensitivityAnalyzer.SessionSampler` must remain allocation-free per incoming rotation packet.
 - **Zero compiler warnings:** all subprojects compile with `-Xlint:all,-processing`. Pull requests must compile cleanly with zero warnings.
-- **Paper `1.20.4 – 26.3` compatibility:** every optional soft-depend (`PacketEvents`, `PlaceholderAPI`, `Simple Voice Chat`, `LiteBans`, `LibertyBans`, `AdvancedBan`, `AuthMe`, `nLogin`) must stay classload-isolated so the plugin runs cleanly with zero external plugins installed.
+- **Paper `1.20.4 – 26.4.1` compatibility:** every optional soft-depend (`PacketEvents`, `PlaceholderAPI`, `Simple Voice Chat`, `LiteBans`, `LibertyBans`, `AdvancedBan`, `AuthMe`, `nLogin`) must stay classload-isolated so the plugin runs cleanly with zero external plugins installed.
 
 ### Translations & ASN rules
 
@@ -96,14 +96,14 @@ cd trace-sentinel
 | Папка | Куда попадает | Что внутри |
 |---|---|---|
 | `common/` | включается в jar плагина (чистая Java 21, ноль импортов Bukkit/Paper) | `MouseSensitivityAnalyzer`, `AltCorrelationEngine`, `IpIntelClassifier`, `AsnRules` (+ `asn-rules.yml`), SQLite WAL `ForensicsStore`, `AntiRaidCore`, `DossierExporter`, `DiscordWebhookNotifier` и набор юнит-тестов JUnit 5 |
-| `bukkit/` | `bukkit/build/libs/TraceSentinel-<version>.jar` | точка входа плагина для Paper/Purpur `1.20.4 – 26.3` (`TraceSentinelPlugin`), `FingerprintCollector`, мост `PacketEvents` (soft-depend), `AntiRaidManager`, стелс-скрытие команд, адаптеры авторизации / банов / голосового чата / PlaceholderAPI, `TraceSentinelAPI` + события Bukkit, `config.yml` и переводы (`en_US.yml`, `ru_RU.yml`) |
+| `bukkit/` | `bukkit/build/libs/TraceSentinel-<version>.jar` | точка входа плагина для Paper/Purpur `1.20.4 – 26.4.1` (`TraceSentinelPlugin`), `FingerprintCollector`, мост `PacketEvents` (soft-depend), `AntiRaidManager`, стелс-скрытие команд, адаптеры авторизации / банов / голосового чата / PlaceholderAPI, `TraceSentinelAPI` + события Bukkit, `config.yml` и переводы (`en_US.yml`, `ru_RU.yml`) |
 
 Правила:
 - Логика, которой не нужен Bukkit или Paper, живёт в `:common` и покрывается юнит-тестами JUnit 5 там же. Импорты `org.bukkit` и `io.papermc` внутри `common/` строго запрещены.
 - **Никаких блокировок главного потока и Netty:** не выполняйте запросы к SQLite, файловый ввод-вывод или HTTP-запросы в основном потоке сервера или потоках PacketEvents Netty.
 - **Ноль аллокаций на горячих путях:** `MouseSensitivityAnalyzer.SessionSampler` должен оставаться без аллокаций на входящих пакетах вращения.
 - **Ноль предупреждений компилятора:** все подпроекты собираются с `-Xlint:all,-processing`. Pull request должен компилироваться без предупреждений.
-- **Совместимость с Paper `1.20.4 – 26.3`:** каждый опциональный плагин (`PacketEvents`, `PlaceholderAPI`, `Simple Voice Chat`, `LiteBans`, `LibertyBans`, `AdvancedBan`, `AuthMe`, `nLogin`) изолируется по загрузке классов, чтобы плагин чисто запускался вообще без сторонних зависимостей.
+- **Совместимость с Paper `1.20.4 – 26.4.1`:** каждый опциональный плагин (`PacketEvents`, `PlaceholderAPI`, `Simple Voice Chat`, `LiteBans`, `LibertyBans`, `AdvancedBan`, `AuthMe`, `nLogin`) изолируется по загрузке классов, чтобы плагин чисто запускался вообще без сторонних зависимостей.
 
 ### Переводы и правила ASN
 

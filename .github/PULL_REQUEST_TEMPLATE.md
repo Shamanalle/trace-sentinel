@@ -18,5 +18,5 @@
 - [ ] `./gradlew clean :common:test :bukkit:shadowJar` passes / проходит
 - [ ] `:common` has zero Bukkit/Paper imports / `:common` не содержит импортов Bukkit/Paper
 - [ ] Translations added to every language file in `bukkit/src/main/resources/lang/` (`en_US.yml` & `ru_RU.yml`) / Переводы добавлены во все файлы языков
-- [ ] Paper API compatibility verified across `1.20.4 – 26.3` / Совместимость с Paper API проверена для `1.20.4 – 26.3`
+- [ ] Paper API compatibility verified across `1.20.4 – 26.4.1` / Совместимость с Paper API проверена для `1.20.4 – 26.4.1`
 - [ ] `CHANGELOG.md` entry in English, then Russian (player/owner-facing only) / Запись в `CHANGELOG.md` на английском, затем на русском

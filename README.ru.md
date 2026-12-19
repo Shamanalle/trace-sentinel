@@ -2,11 +2,11 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Русский</b></p>
 
-<p align="center">Биометрическая криминалистика твинков, взвешенная по редкости корреляция клиентов с защитой от ложных срабатываний, глобальная IP/ASN/rDNS-разведка с проверкой Geo ↔ RTT, OP-стелс режим команд и многоуровневый Fail-Closed Anti-Raid для Paper и Purpur (<code>1.20.4 – 26.3</code>).</p>
+<p align="center">Биометрическая криминалистика твинков, взвешенная по редкости корреляция клиентов с защитой от ложных срабатываний, глобальная IP/ASN/rDNS-разведка с проверкой Geo ↔ RTT, OP-стелс режим команд и многоуровневый Fail-Closed Anti-Raid для Paper и Purpur (<code>1.20.4 – 26.4.1</code>).</p>
 
 <p align="center">
 <a href="https://github.com/Shamanalle/trace-sentinel/releases"><img src="https://img.shields.io/github/v/release/Shamanalle/trace-sentinel?include_prereleases&logo=github&color=brightgreen" alt="Релиз"></a>
-<a href="#версии-и-файлы"><img src="https://img.shields.io/badge/Minecraft-1.20.4%20%E2%80%93%2026.3-blue.svg" alt="Minecraft 1.20.4 – 26.3"></a>
+<a href="#версии-и-файлы"><img src="https://img.shields.io/badge/Minecraft-1.20.4%20%E2%80%93%2026.4.1-blue.svg" alt="Minecraft 1.20.4 – 26.4.1"></a>
 <a href="#версии-и-файлы"><img src="https://img.shields.io/badge/loaders-Paper%20%C2%B7%20Purpur-6d4aff.svg" alt="Загрузчики"></a>
 <a href="https://github.com/Shamanalle/trace-sentinel/actions/workflows/ingame.yml"><img src="https://img.shields.io/badge/in--game_tests-passing-brightgreen.svg" alt="Проверки в игре"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="Лицензия: MIT"></a>
@@ -46,7 +46,7 @@
 
 ## Быстрый старт
 
-1. Положите `TraceSentinel-*.jar` в папку `plugins/` (требуется **Paper** или **Purpur** `1.20.4 – 26.3` на **Java 21**).
+1. Положите `TraceSentinel-*.jar` в папку `plugins/` (требуется **Paper** или **Purpur** `1.20.4 – 26.4.1` на **Java 21**).
 2. *(Рекомендуется)* Установите [PacketEvents](https://modrinth.com/plugin/packetevents), чтобы открыть биометрию чувствительности мыши, сигнатуры входа, перехват адреса подключения (Handshake) и чистые C2S-каналы модов. Без PacketEvents Anti-Raid, IP/ASN/rDNS-разведка, проверка Geo ↔ RTT и базовые проверки профилей всё равно работают без обязательных зависимостей.
 3. Запустите сервер. Настройте `plugins/TraceSentinel/config.yml` (язык `en_US` или `ru_RU`, Discord webhook, стелс-режим и пороги под ваш сервер) и выполните `/trace reload`.
 4. Используйте `/trace profile <ник>`, `/trace alts <ник>`, `/trace suspects` или `/antiraid status` из консоли или от имени оператора.
@@ -88,7 +88,7 @@ TraceSentinel моделирует квантование поворотов к�
 
 | Платформа | Minecraft | Файл | Java | Примечание |
 |---|---|---|---|---|
-| **Paper / Purpur** | `1.20.4 – 26.3` | `TraceSentinel-….jar` | 21+ | Ноль обязательных зависимостей; [PacketEvents](https://modrinth.com/plugin/packetevents) рекомендуется для биометрии мыши, сигнатур входа и C2S-каналов модов |
+| **Paper / Purpur** | `1.20.4 – 26.4.1` | `TraceSentinel-….jar` | 21+ | Ноль обязательных зависимостей; [PacketEvents](https://modrinth.com/plugin/packetevents) рекомендуется для биометрии мыши, сигнатур входа и C2S-каналов модов |
 
 - **Только серверный плагин:** ванильные и модовые клиенты заходят без каких-либо модификаций.
 - **Модульное ядро `:common`:** вся корреляция, биометрия, IP/rDNS/Geo-RTT разведка, хранилище SQLite WAL, ядро Anti-Raid, экспорт досье и вебхуки не имеют ни одного импорта Bukkit.
@@ -235,7 +235,7 @@ cd trace-sentinel
 ./gradlew clean :common:test :bukkit:shadowJar
 ```
 
-Готовый JAR появится по пути `bukkit/build/libs/TraceSentinel-1.1.0.jar`. Устройство модулей, добавление правил ASN/rDNS и проверки описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
+Готовый JAR появится по пути `bukkit/build/libs/TraceSentinel-1.1.1.jar`. Устройство модулей, добавление правил ASN/rDNS и проверки описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Лицензия
 

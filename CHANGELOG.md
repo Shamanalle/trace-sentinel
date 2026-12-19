@@ -5,6 +5,18 @@ each version is in English, then in Russian.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-19
+
+### English
+
+#### Changed
+- **Added Minecraft `26.4` and `26.4.1` support.** TraceSentinel now officially supports Paper and Purpur servers from `1.20.4` through `26.4.1` using the same single plugin JAR.
+
+### Русский
+
+#### Изменено
+- **Добавлена поддержка Minecraft `26.4` и `26.4.1`.** TraceSentinel теперь официально поддерживает серверы Paper и Purpur от `1.20.4` до `26.4.1` одним и тем же JAR-файлом плагина.
+
 ## [1.1.0] - 2026-12-13
 
 ### English

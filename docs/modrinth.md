@@ -1,4 +1,4 @@
-Traditional IP-check plugins stop working the moment a banned player turns on a VPN or residential proxy — or worse, falsely flag innocent siblings on shared home Wi-Fi, dormitories, and mobile CGNAT carriers. **TraceSentinel** combines **biometric mouse-sensitivity profiling**, **rarity-weighted alt correlation with anti-false-positive safeguards**, **global IP/ASN/rDNS & physical Geo ↔ RTT checks**, **protocol anomaly detection**, **stealth OP-only forensics**, and **multi-layer fail-closed Anti-Raid** in one lightweight Paper/Purpur plugin (`1.20.4 – 26.3`).
+Traditional IP-check plugins stop working the moment a banned player turns on a VPN or residential proxy — or worse, falsely flag innocent siblings on shared home Wi-Fi, dormitories, and mobile CGNAT carriers. **TraceSentinel** combines **biometric mouse-sensitivity profiling**, **rarity-weighted alt correlation with anti-false-positive safeguards**, **global IP/ASN/rDNS & physical Geo ↔ RTT checks**, **protocol anomaly detection**, **stealth OP-only forensics**, and **multi-layer fail-closed Anti-Raid** in one lightweight Paper/Purpur plugin (`1.20.4 – 26.4.1`).
 
 **Zero required dependencies** — drop it into `plugins/` and go. Installing [PacketEvents](https://modrinth.com/plugin/packetevents) is recommended to unlock mouse-sensitivity profiling, login sequence signatures, handshake hostnames, and true C2S mod-channel capture. **Vanilla and modded clients join normally without installing anything.**
 
@@ -56,7 +56,7 @@ Traditional IP-check plugins stop working the moment a banned player turns on a 
 
 ## Compatibility & install
 
-1. Place `TraceSentinel-*.jar` into `plugins/` on **Paper** or **Purpur (`1.20.4 – 26.3`, Java 21+)**.
+1. Place `TraceSentinel-*.jar` into `plugins/` on **Paper** or **Purpur (`1.20.4 – 26.4.1`, Java 21+)**.
 2. *(Recommended)* Install [PacketEvents](https://modrinth.com/plugin/packetevents) for mouse profiling, login signatures, and C2S mod-channel capture.
 3. Start the server, adjust `plugins/TraceSentinel/config.yml`, and reload live with `/trace reload`.
 
@@ -67,7 +67,7 @@ Traditional IP-check plugins stop working the moment a banned player turns on a 
 <details>
 <summary><b>🇷🇺 Русский</b></summary>
 
-Обычные плагины проверки по IP перестают работать, как только забаненный нарушитель включает VPN или резидентный прокси, и при этом засыпают администрацию ложными тревогами на братьях с одного Wi-Fi и мобильном CGNAT. **TraceSentinel** объединяет **биометрию чувствительности мыши**, **IDF-корреляцию твинков с защитой от ложных срабатываний**, **глобальную IP/ASN/rDNS-разведку с проверкой Geo ↔ RTT**, **протокольный контроль входа и ресурспака**, **OP-стелс режим** и **многоуровневый Fail-Closed Anti-Raid** в одном лёгком плагине для **Paper и Purpur (`1.20.4 – 26.3`)**.
+Обычные плагины проверки по IP перестают работать, как только забаненный нарушитель включает VPN или резидентный прокси, и при этом засыпают администрацию ложными тревогами на братьях с одного Wi-Fi и мобильном CGNAT. **TraceSentinel** объединяет **биометрию чувствительности мыши**, **IDF-корреляцию твинков с защитой от ложных срабатываний**, **глобальную IP/ASN/rDNS-разведку с проверкой Geo ↔ RTT**, **протокольный контроль входа и ресурспака**, **OP-стелс режим** и **многоуровневый Fail-Closed Anti-Raid** в одном лёгком плагине для **Paper и Purpur (`1.20.4 – 26.4.1`)**.
 
 **Ноль обязательных зависимостей** — достаточно положить jar в `plugins/`. Для биометрии мыши, сигнатур входа и чистых C2S-каналов модов рекомендуется установить [PacketEvents](https://modrinth.com/plugin/packetevents). **Клиентам игроков ничего устанавливать не нужно.** Плагин использует строго защитную протокольную и сетевую телеметрию (без сбора PII).
 
@@ -82,7 +82,7 @@ Traditional IP-check plugins stop working the moment a banned player turns on a 
 
 ## Совместимость и установка
 
-1. Положите `TraceSentinel-*.jar` в папку `plugins/` на сервере **Paper** или **Purpur (`1.20.4 – 26.3`, Java 21+)**.
+1. Положите `TraceSentinel-*.jar` в папку `plugins/` на сервере **Paper** или **Purpur (`1.20.4 – 26.4.1`, Java 21+)**.
 2. *(Рекомендуется)* Установите [PacketEvents](https://modrinth.com/plugin/packetevents). Поддерживаются также **LiteBans**, **LibertyBans**, **AdvancedBan**, **AuthMe**, **nLogin**, **Simple Voice Chat** и **PlaceholderAPI** (`22` плейсхолдера).
 3. Встроенные переводы: английский (`en_US`) и русский (`ru_RU`).
 

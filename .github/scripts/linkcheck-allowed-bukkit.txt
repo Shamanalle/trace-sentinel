@@ -1,5 +1,5 @@
 # Differences between the reference Paper API (1.20.4-R0.1-SNAPSHOT, which :bukkit compiles against)
-# and newer Paper releases (1.20.4 through 26.3) that were reviewed and are binary-safe.
+# and newer Paper releases (1.20.4 through 26.4.1) that were reviewed and are binary-safe.
 # One key per line, as LinkCheck prints it after "DIFF".
 
 # Paper 1.21+ gives ItemMeta.displayName(Component) a default body instead of leaving it abstract

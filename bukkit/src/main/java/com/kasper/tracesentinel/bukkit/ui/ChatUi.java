@@ -16,7 +16,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 
 /**
  * Shared chat typography, interactive pills, disconnect screens, and inventory helpers for TraceSentinel.
- * Fully compatible with Paper and Purpur 1.20.4 through 26.3.
+ * Fully compatible with Paper and Purpur 1.20.4 through 26.4.1.
  */
 public final class ChatUi {
 
@@ -72,6 +72,7 @@ public final class ChatUi {
                 .append(Component.text(text != null ? text : "", color != null ? color : SAND));
     }
 
+    @SuppressWarnings("rawtypes")
     public static Component pill(String label, TextColor color, ClickEvent click, Component hover) {
         Component comp = Component.text("[" + (label != null ? label : "") + "]", color != null ? color : CYAN);
         if (click != null) {

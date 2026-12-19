@@ -33,7 +33,7 @@ import java.util.logging.Logger;
  */
 public final class DiscordWebhookNotifier {
 
-    public static final String USER_AGENT = "TraceSentinel/1.1.0";
+    public static final String USER_AGENT = "TraceSentinel/1.1.1";
     private static final int MAX_QUEUE_CAPACITY = 64;
     private static final long MIN_RETRY_DELAY_MS = 250L;
     private static final long MAX_RETRY_DELAY_MS = 15_000L;

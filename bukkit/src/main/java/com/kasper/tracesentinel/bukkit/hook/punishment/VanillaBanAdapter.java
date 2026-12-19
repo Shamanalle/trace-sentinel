@@ -13,7 +13,7 @@ import org.bukkit.ban.IpBanList;
 import org.bukkit.ban.ProfileBanList;
 
 /**
- * Paper 1.20.4–26.3 safe built-in ban backend using {@link BanListType#PROFILE} and {@link BanListType#IP}.
+ * Paper 1.20.4–26.4.1 safe built-in ban backend using {@link BanListType#PROFILE} and {@link BanListType#IP}.
  */
 public final class VanillaBanAdapter implements PunishmentHook {
 

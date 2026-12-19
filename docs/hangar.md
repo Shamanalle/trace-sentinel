@@ -1,4 +1,4 @@
-A defensive alt-account forensics, global IP/ASN/rDNS & Geo ↔ RTT intelligence, and fail-closed Anti-Raid plugin for **Paper and Purpur (`1.20.4 – 26.3`)** with zero main-thread or Netty blocking.
+A defensive alt-account forensics, global IP/ASN/rDNS & Geo ↔ RTT intelligence, and fail-closed Anti-Raid plugin for **Paper and Purpur (`1.20.4 – 26.4.1`)** with zero main-thread or Netty blocking.
 
 TraceSentinel runs with **zero required dependencies** — vanilla and modded clients join normally without installing anything. Installing [PacketEvents](https://modrinth.com/plugin/packetevents) is recommended to unlock mouse-sensitivity profiling, login sequence signatures, pre-join handshake hostnames, and true C2S mod-channel capture.
 
@@ -31,7 +31,7 @@ TraceSentinel runs with **zero required dependencies** — vanilla and modded cl
 1. Put `TraceSentinel-*.jar` into `plugins/`. [PacketEvents](https://modrinth.com/plugin/packetevents), [PlaceholderAPI](https://hangar.papermc.io/HelpChat/PlaceholderAPI), and [Simple Voice Chat](https://hangar.papermc.io/henkelmax/SimpleVoiceChat) are optional and detected automatically.
 2. Start the server. Edit `plugins/TraceSentinel/config.yml` (and optional `asn-rules.yml` / `rdns-cities.yml`) and reload live with `/trace reload`.
 
-- **Platforms:** Paper, Purpur — **Minecraft `1.20.4 – 26.3`** (**Java 21+**).
+- **Platforms:** Paper, Purpur — **Minecraft `1.20.4 – 26.4.1`** (**Java 21+**).
 - **Permissions:** `tracesentinel.forensics` (access `/trace` / `/fp`, also OP-only while stealth mode is on), `tracesentinel.antiraid` (manage `/antiraid`, receive raid alerts, bypass newbie quarantine), `tracesentinel.admin` (full access including `/trace reload` and `/trace export`; all default to `op`).
 
 **[All settings, commands and permissions →](https://github.com/Shamanalle/trace-sentinel#readme)** · [Changelog](https://github.com/Shamanalle/trace-sentinel/blob/main/CHANGELOG.md) · [Questions and problems](https://github.com/Shamanalle/trace-sentinel#questions-and-problems) · [Report a bug](https://github.com/Shamanalle/trace-sentinel/issues)
@@ -41,7 +41,7 @@ TraceSentinel runs with **zero required dependencies** — vanilla and modded cl
 <details>
 <summary><b>🇷🇺 Русский</b></summary>
 
-Плагин биометрической криминалистики твинков, глобальной IP/ASN/rDNS-разведки с физической проверкой Geo ↔ RTT и Fail-Closed защиты от бот-рейдов для **Paper и Purpur (`1.20.4 – 26.3`)** без блокировок главного потока и Netty.
+Плагин биометрической криминалистики твинков, глобальной IP/ASN/rDNS-разведки с физической проверкой Geo ↔ RTT и Fail-Closed защиты от бот-рейдов для **Paper и Purpur (`1.20.4 – 26.4.1`)** без блокировок главного потока и Netty.
 
 TraceSentinel работает **без обязательных зависимостей** — игрокам не нужно ничего устанавливать. Для биометрии мыши, сигнатур входа, перехвата адреса подключения и C2S-каналов модов рекомендуется установить [PacketEvents](https://modrinth.com/plugin/packetevents). Плагин использует исключительно защитную сетевую и протокольную телеметрию (без сбора PII).
 

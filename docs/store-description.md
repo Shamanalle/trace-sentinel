@@ -12,11 +12,11 @@ The Modrinth project page is `docs/modrinth.md`: the whole page in English, with
 
 **Slugs:** Modrinth `trace-sentinel` · CurseForge Bukkit Plugin `trace-sentinel` · Hangar `trace-sentinel`
 
-**Summary:** Defensive alt-account forensics & Anti-Raid for Paper/Purpur (1.20.4–26.3): mouse biometrics, IDF & timezone correlation, Geo-RTT checks, residential proxy & bot-handshake detection.
+**Summary:** Defensive alt-account forensics & Anti-Raid for Paper/Purpur (1.20.4–26.4.1): mouse biometrics, IDF & timezone correlation, Geo-RTT checks, residential proxy & bot-handshake detection.
 
-**Plugin summary:** Defensive protocol & network alt forensics (mouse biometrics, Geo-RTT, residential proxy & bot-handshake detection) + fail-closed Anti-Raid for Paper/Purpur (1.20.4–26.3). Zero required dependencies; no PII collected.
+**Plugin summary:** Defensive protocol & network alt forensics (mouse biometrics, Geo-RTT, residential proxy & bot-handshake detection) + fail-closed Anti-Raid for Paper/Purpur (1.20.4–26.4.1). Zero required dependencies; no PII collected.
 
-**Hangar summary (≤ 120 chars):** Biometric alt forensics, Geo-RTT, proxy detection & fail-closed Anti-Raid for Paper/Purpur (1.20.4–26.3).
+**Hangar summary (≤ 120 chars):** Biometric alt forensics, Geo-RTT, proxy detection & fail-closed Anti-Raid for Paper/Purpur (1.20.4–26.4.1).
 
 **Categories**
 
@@ -49,9 +49,9 @@ The Modrinth project page is `docs/modrinth.md`: the whole page in English, with
 
 **Название:** TraceSentinel — Biometric Alt Forensics & Fail-Closed Anti-Raid
 
-**Краткое описание** (на площадках на английском, строка `**Summary:**` выше укладывается в лимит 250 символов у CurseForge и 256 у Modrinth). Перевод: Защитная криминалистика твинков и Anti-Raid для Paper/Purpur (1.20.4–26.3): биометрия мыши, IDF и суточные пояса, проверка Geo-RTT, детектор резидентных прокси и сигнатур входа ботов.
+**Краткое описание** (на площадках на английском, строка `**Summary:**` выше укладывается в лимит 250 символов у CurseForge и 256 у Modrinth). Перевод: Защитная криминалистика твинков и Anti-Raid для Paper/Purpur (1.20.4–26.4.1): биометрия мыши, IDF и суточные пояса, проверка Geo-RTT, детектор резидентных прокси и сигнатур входа ботов.
 
-**Краткое описание для Hangar** (строка `**Hangar summary**` до 120 символов выше). Перевод: Биометрический поиск твинков, Geo-RTT, детектор прокси и Fail-Closed Anti-Raid для Paper/Purpur (1.20.4–26.3).
+**Краткое описание для Hangar** (строка `**Hangar summary**` до 120 символов выше). Перевод: Биометрический поиск твинков, Geo-RTT, детектор прокси и Fail-Closed Anti-Raid для Paper/Purpur (1.20.4–26.4.1).
 
 **Категории:** Management, Utility, Moderation (CurseForge Bukkit Plugins: Admin Tools, Anti-Griefing Tools; Hangar: Admin Tools).
 

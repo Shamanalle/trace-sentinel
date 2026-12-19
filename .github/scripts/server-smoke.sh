@@ -260,6 +260,7 @@ done
 for expected_file in \
   "plugins/TraceSentinel/config.yml" \
   "plugins/TraceSentinel/asn-rules.yml" \
+  "plugins/TraceSentinel/rdns-cities.yml" \
   "plugins/TraceSentinel/lang/en_US.yml" \
   "plugins/TraceSentinel/lang/ru_RU.yml" \
   "plugins/TraceSentinel/forensics.db"; do

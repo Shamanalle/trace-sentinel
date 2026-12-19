@@ -285,6 +285,7 @@ class BrandLeakAndI18nTest {
         assertTrue(Files.isRegularFile(changelogPath), "Missing CHANGELOG.md");
 
         String content = Files.readString(changelogPath, StandardCharsets.UTF_8);
+        assertTrue(content.contains("## [1.1.1]"), "CHANGELOG.md must contain ## [1.1.1]");
         assertTrue(content.contains("## [1.1.0]"), "CHANGELOG.md must contain ## [1.1.0]");
         assertTrue(content.contains("## [1.0.0]"), "CHANGELOG.md must contain ## [1.0.0]");
 

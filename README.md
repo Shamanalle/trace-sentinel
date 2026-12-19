@@ -2,11 +2,11 @@
 
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a></p>
 
-<p align="center">Biometric alt-account forensics, rarity-weighted client correlation with anti-false-positive safeguards, global IP/ASN/rDNS &amp; latency verification, stealth OP-only commands, and multi-layer fail-closed Anti-Raid for Paper and Purpur (<code>1.20.4 – 26.3</code>).</p>
+<p align="center">Biometric alt-account forensics, rarity-weighted client correlation with anti-false-positive safeguards, global IP/ASN/rDNS &amp; latency verification, stealth OP-only commands, and multi-layer fail-closed Anti-Raid for Paper and Purpur (<code>1.20.4 – 26.4.1</code>).</p>
 
 <p align="center">
 <a href="https://github.com/Shamanalle/trace-sentinel/releases"><img src="https://img.shields.io/github/v/release/Shamanalle/trace-sentinel?include_prereleases&logo=github&color=brightgreen" alt="Release"></a>
-<a href="#versions-and-files"><img src="https://img.shields.io/badge/Minecraft-1.20.4%20%E2%80%93%2026.3-blue.svg" alt="Minecraft 1.20.4 – 26.3"></a>
+<a href="#versions-and-files"><img src="https://img.shields.io/badge/Minecraft-1.20.4%20%E2%80%93%2026.4.1-blue.svg" alt="Minecraft 1.20.4 – 26.4.1"></a>
 <a href="#versions-and-files"><img src="https://img.shields.io/badge/loaders-Paper%20%C2%B7%20Purpur-6d4aff.svg" alt="Loaders"></a>
 <a href="https://github.com/Shamanalle/trace-sentinel/actions/workflows/ingame.yml"><img src="https://img.shields.io/badge/in--game_tests-passing-brightgreen.svg" alt="In-game tests"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -46,7 +46,7 @@ Traditional IP-check plugins stop working the moment a banned player turns on a 
 
 ## Quick start
 
-1. Drop `TraceSentinel-*.jar` into your server's `plugins/` folder (requires **Paper** or **Purpur** `1.20.4 – 26.3` on **Java 21**).
+1. Drop `TraceSentinel-*.jar` into your server's `plugins/` folder (requires **Paper** or **Purpur** `1.20.4 – 26.4.1` on **Java 21**).
 2. *(Recommended)* Install [PacketEvents](https://modrinth.com/plugin/packetevents) to unlock mouse-sensitivity profiling, login sequence signatures, pre-join handshake hostnames, and true C2S mod-channel capture. Anti-Raid, IP/ASN/rDNS intelligence, Geo ↔ RTT checks, and standard profile correlation still run with zero dependencies when PacketEvents is absent.
 3. Start the server. Tune `plugins/TraceSentinel/config.yml` (language `en_US` or `ru_RU`, Discord webhook, stealth mode, and server-specific thresholds) and reload live with `/trace reload`.
 4. Run `/trace profile <player>`, `/trace alts <player>`, `/trace suspects`, or `/antiraid status` from the console or as an operator.
@@ -88,7 +88,7 @@ With `stealth.op-only-forensics: true` (default), `/trace`, `/fp`, `/alts`, and 
 
 | Platform | Minecraft | File | Java | Notes |
 |---|---|---|---|---|
-| **Paper / Purpur** | `1.20.4 – 26.3` | `TraceSentinel-….jar` | 21+ | Zero required dependencies; [PacketEvents](https://modrinth.com/plugin/packetevents) recommended for mouse profiling, login signatures & C2S mod channels |
+| **Paper / Purpur** | `1.20.4 – 26.4.1` | `TraceSentinel-….jar` | 21+ | Zero required dependencies; [PacketEvents](https://modrinth.com/plugin/packetevents) recommended for mouse profiling, login signatures & C2S mod channels |
 
 - **Server-only plugin:** vanilla and modded clients join normally without installing anything.
 - **Modular `:common` core:** correlation, biometrics, IP/rDNS/Geo-RTT intelligence, SQLite WAL storage, Anti-Raid core, dossier exporter, and Discord webhooks have zero Bukkit imports.
@@ -235,7 +235,7 @@ cd trace-sentinel
 ./gradlew clean :common:test :bukkit:shadowJar
 ```
 
-The built plugin JAR is placed at `bukkit/build/libs/TraceSentinel-1.1.0.jar`. See [CONTRIBUTING.md](CONTRIBUTING.md) for module layout, rule additions, and testing details.
+The built plugin JAR is placed at `bukkit/build/libs/TraceSentinel-1.1.1.jar`. See [CONTRIBUTING.md](CONTRIBUTING.md) for module layout, rule additions, and testing details.
 
 ## License
 

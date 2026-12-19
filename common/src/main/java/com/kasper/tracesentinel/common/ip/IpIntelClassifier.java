@@ -36,7 +36,7 @@ import java.util.function.LongSupplier;
  */
 public final class IpIntelClassifier {
 
-    public static final String USER_AGENT = "TraceSentinel/1.1.0";
+    public static final String USER_AGENT = "TraceSentinel/1.1.1";
     public static final double DEFAULT_MAX_TOKENS = 10.0;
     public static final double DEFAULT_REFILL_PER_SECOND = 0.5; // 30 req/min
     public static final int DEFAULT_PROXYCHECK_DAILY_FREE = 85;
